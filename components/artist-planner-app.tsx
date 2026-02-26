@@ -13,6 +13,7 @@ import type { PlanResult, ShowEvent } from "@/lib/types";
 type ArtistGroup = {
   artistName: string;
   artistImageUrl?: string;
+  artistUrl?: string;
   events: ShowEvent[];
   selectedIds: Set<string>;
 };
@@ -96,6 +97,10 @@ function getInitials(name: string) {
     .join("");
 }
 
+function isTicketmasterArtistPageUrl(url: string | undefined): url is string {
+  return typeof url === "string" && /ticketmaster\.fr\/fr\/artiste\//i.test(url);
+}
+
 function getWeekdayMonFirst(date: Date) {
   const day = date.getDay();
   return day === 0 ? 6 : day - 1;
@@ -148,6 +153,7 @@ function groupMatchesByArtist(allMatches: ShowEvent[], selectedEvents: PlanResul
     grouped.set(key, {
       artistName: name,
       artistImageUrl: undefined,
+      artistUrl: undefined,
       events: [],
       selectedIds: selectedByArtist.get(key) ?? new Set<string>(),
     });
@@ -160,12 +166,16 @@ function groupMatchesByArtist(allMatches: ShowEvent[], selectedEvents: PlanResul
       if (!existing.artistImageUrl && event.artistImageUrl) {
         existing.artistImageUrl = event.artistImageUrl;
       }
+      if (!existing.artistUrl && event.artistUrl) {
+        existing.artistUrl = event.artistUrl;
+      }
       existing.events.push(event);
       continue;
     }
     grouped.set(key, {
       artistName: event.artistName,
       artistImageUrl: event.artistImageUrl,
+      artistUrl: event.artistUrl,
       events: [event],
       selectedIds: selectedByArtist.get(key) ?? new Set<string>(),
     });
@@ -356,7 +366,19 @@ function AnnualArtistAgendaMatrix({
                   <div className="flex items-center gap-2">
                     <ArtistAvatar name={group.artistName} imageUrl={group.artistImageUrl} className="size-9" />
                     <div className="min-w-0">
-                      <p className="truncate text-xs font-semibold">{group.artistName}</p>
+                      {group.artistUrl ? (
+                        <a
+                          href={group.artistUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="block truncate text-xs font-semibold underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                          title={`Ouvrir la page artiste: ${group.artistName}`}
+                        >
+                          {group.artistName}
+                        </a>
+                      ) : (
+                        <p className="truncate text-xs font-semibold">{group.artistName}</p>
+                      )}
                       <p className="mt-1 text-[11px] text-muted-foreground">
                         {totalInYear} date(s) · {selectedInYear} retenue(s)
                       </p>
@@ -375,19 +397,21 @@ function AnnualArtistAgendaMatrix({
                           const selected = group.selectedIds.has(event.id);
                           const dayLabel = String(eventDate.getDate()).padStart(2, "0");
                           return (
-                            <button
-                              type="button"
+                            <a
                               key={event.id}
+                              href={event.ticketUrl}
+                              target="_blank"
+                              rel="noreferrer"
                               className={cn(
                                 "inline-flex h-5 min-w-5 items-center justify-center rounded px-1 text-[10px] font-medium tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                                 selected ? "bg-foreground text-background" : "bg-accent text-accent-foreground",
                               )}
-                              title={`${group.artistName} · ${dateFormatter.format(eventDate)} · ${event.city} (${event.department})`}
-                              aria-label={`${group.artistName}, ${dateFormatter.format(eventDate)}, ${event.city} (${event.department})`}
+                              title={`Ouvrir le spectacle · ${group.artistName} · ${dateFormatter.format(eventDate)} · ${event.city} (${event.department})`}
+                              aria-label={`Ouvrir le spectacle de ${group.artistName}, ${dateFormatter.format(eventDate)}, ${event.city} (${event.department})`}
                               onClick={() => onJumpToEvent(event.id, group.artistName)}
                             >
                               {dayLabel}
-                            </button>
+                            </a>
                           );
                         })}
                       </div>
@@ -416,47 +440,13 @@ function SectionHeader({ title, subtitle }: { title: string; subtitle?: string }
 
 function AvailableDatesListView({
   filteredArtistGroups,
-  activeArtistFilter,
-  showOnlySelectedDates,
-  onResetArtistFilter,
-  onToggleShowOnlySelectedDates,
   focusedEventId,
 }: {
   filteredArtistGroups: ArtistGroup[];
-  activeArtistFilter: string | null;
-  showOnlySelectedDates: boolean;
-  onResetArtistFilter: () => void;
-  onToggleShowOnlySelectedDates: () => void;
   focusedEventId: string | null;
 }) {
   return (
     <>
-      <div className="mb-4 rounded-xl border bg-muted/20 p-3">
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={onResetArtistFilter}
-            className={cn(
-              "rounded-lg border px-3 py-1.5 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-              activeArtistFilter === null ? "bg-foreground text-background" : "bg-card text-muted-foreground",
-            )}
-          >
-            Tous les artistes
-          </button>
-          <button
-            type="button"
-            onClick={onToggleShowOnlySelectedDates}
-            aria-pressed={showOnlySelectedDates}
-            className={cn(
-              "rounded-lg border px-3 py-1.5 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-              showOnlySelectedDates ? "border-primary bg-accent text-accent-foreground" : "bg-card text-muted-foreground",
-            )}
-          >
-            Retenues seulement
-          </button>
-        </div>
-      </div>
-
       {filteredArtistGroups.length === 0 ? (
         <div className="rounded-xl border border-dashed p-8 text-center text-sm text-muted-foreground">
           Aucun résultat dans la liste avec les filtres d'affichage actifs.
@@ -502,7 +492,15 @@ function AvailableDatesListView({
                             <p className="mt-1 text-[11px] text-muted-foreground">{dateFormatter.format(new Date(event.startsAt)).split(",")[0]}</p>
                           </div>
                           <div className="min-w-0">
-                            <p className="text-sm font-medium truncate">{event.venue}</p>
+                            <a
+                              href={event.ticketUrl}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="block truncate text-sm font-medium underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                              title={`Ouvrir la page du spectacle: ${event.venue}`}
+                            >
+                              {event.venue}
+                            </a>
                             <p className="mt-1 text-sm text-muted-foreground text-pretty">
                               {event.city} ({event.department}) · {dateFormatter.format(new Date(event.startsAt))}
                             </p>
@@ -591,30 +589,33 @@ export function ArtistPlannerApp() {
   const yearMonths = buildYearMonths(anchorYear);
   const { matchCountByDay, selectedCountByDay } = buildDayMaps(plan);
   const artistsFoundCount = artistGroups.filter((group) => group.events.length > 0).length;
-  const agendaArtistGroups = showArtistsWithoutDatesInAgenda
+  const surfaceArtistGroups = showArtistsWithoutDatesInAgenda
     ? filteredArtistGroups
     : filteredArtistGroups.filter((group) => group.events.length > 0);
   const artistImageByInput = new Map<string, string>();
+  const artistPageUrlByInput = new Map<string, string>();
 
   for (const artist of parsedArtists) {
     const normalizedInput = normalizeText(artist);
     if (!normalizedInput) continue;
 
     const exact = eventsCatalog.find(
-      (event) => event.artistImageUrl && normalizeText(event.artistName) === normalizedInput,
+      (event) => normalizeText(event.artistName) === normalizedInput && (event.artistImageUrl || event.artistUrl),
     );
-    if (exact?.artistImageUrl) {
-      artistImageByInput.set(artist, exact.artistImageUrl);
-      continue;
+    if (exact) {
+      if (exact.artistImageUrl) artistImageByInput.set(artist, exact.artistImageUrl);
+      if (isTicketmasterArtistPageUrl(exact.artistUrl)) artistPageUrlByInput.set(artist, exact.artistUrl);
+      if (exact.artistImageUrl || exact.artistUrl) continue;
     }
 
     const fuzzy = eventsCatalog.find((event) => {
-      if (!event.artistImageUrl) return false;
       const normalizedEventArtist = normalizeText(event.artistName);
+      if (!event.artistImageUrl && !event.artistUrl) return false;
       return normalizedEventArtist.includes(normalizedInput) || normalizedInput.includes(normalizedEventArtist);
     });
-    if (fuzzy?.artistImageUrl) {
-      artistImageByInput.set(artist, fuzzy.artistImageUrl);
+    if (fuzzy) {
+      if (fuzzy.artistImageUrl) artistImageByInput.set(artist, fuzzy.artistImageUrl);
+      if (isTicketmasterArtistPageUrl(fuzzy.artistUrl)) artistPageUrlByInput.set(artist, fuzzy.artistUrl);
     }
   }
 
@@ -732,8 +733,8 @@ export function ArtistPlannerApp() {
   }
 
   function jumpToEvent(eventId: string, artistName: string) {
-    const normalizedArtist = normalizeText(artistName);
-    setActiveArtistFilter(normalizedArtist);
+    void artistName;
+    setActiveArtistFilter(null);
     setFocusedEventId(eventId);
 
     window.setTimeout(() => {
@@ -835,9 +836,6 @@ export function ArtistPlannerApp() {
                 <CardTitle className="text-base">
                   {mainSurfaceView === "agenda" ? `Agenda annuel ${anchorYear}` : "Dates disponibles (liste)"}
                 </CardTitle>
-                <p className="mt-1 text-sm text-muted-foreground">
-                  Vue principale. Clique sur <strong>Options</strong> pour ouvrir le second écran avec tous les réglages.
-                </p>
               </div>
               <div className="flex flex-wrap items-center gap-2">
                 <div role="group" aria-label="Vue principale" className="inline-flex rounded-full border bg-card p-1">
@@ -864,49 +862,79 @@ export function ArtistPlannerApp() {
                     AGENDA
                   </button>
                 </div>
-                <Badge className="bg-accent text-accent-foreground">Disponible</Badge>
-                <Badge className="bg-foreground text-background">Retenu</Badge>
-                {mainSurfaceView === "agenda" ? (
-                  <div
-                    role="group"
-                    aria-label="Affichage des humoristes dans l’agenda"
-                    className="inline-flex rounded-full border bg-card p-1"
+                <div
+                  role="group"
+                  aria-label="Affichage des humoristes"
+                  className="inline-flex rounded-full border bg-card p-1"
+                >
+                  <button
+                    type="button"
+                    aria-pressed={!showArtistsWithoutDatesInAgenda}
+                    onClick={() => setShowArtistsWithoutDatesInAgenda(false)}
+                    className={cn(
+                      "inline-flex items-center gap-2 rounded-full px-3 py-1.5 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                      !showArtistsWithoutDatesInAgenda ? "bg-foreground text-background" : "text-muted-foreground",
+                    )}
+                    title="Afficher uniquement les humoristes avec des dates"
                   >
-                    <button
-                      type="button"
-                      aria-pressed={!showArtistsWithoutDatesInAgenda}
-                      onClick={() => setShowArtistsWithoutDatesInAgenda(false)}
-                      className={cn(
-                        "inline-flex items-center gap-2 rounded-full px-3 py-1.5 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                        !showArtistsWithoutDatesInAgenda ? "bg-foreground text-background" : "text-muted-foreground",
-                      )}
-                      title="Afficher uniquement les humoristes avec des dates"
-                    >
-                      <svg className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
-                        <rect x="3" y="5" width="18" height="16" rx="2" />
-                        <path d="M16 3v4M8 3v4M3 10h18" />
-                      </svg>
-                      <span>Avec date</span>
-                    </button>
-                    <button
-                      type="button"
-                      aria-pressed={showArtistsWithoutDatesInAgenda}
-                      onClick={() => setShowArtistsWithoutDatesInAgenda(true)}
-                      className={cn(
-                        "inline-flex items-center gap-2 rounded-full px-3 py-1.5 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                        showArtistsWithoutDatesInAgenda ? "bg-accent text-accent-foreground" : "text-muted-foreground",
-                      )}
-                      title="Inclure aussi les humoristes sans date"
-                    >
-                      <svg className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
-                        <path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" />
-                        <circle cx="8.5" cy="7" r="4" />
-                        <path d="M20 8v6M17 11h6" />
-                      </svg>
-                      <span>Avec + sans</span>
-                    </button>
-                  </div>
-                ) : null}
+                    <svg className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+                      <rect x="3" y="5" width="18" height="16" rx="2" />
+                      <path d="M16 3v4M8 3v4M3 10h18" />
+                    </svg>
+                    <span>Avec date</span>
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={showArtistsWithoutDatesInAgenda}
+                    onClick={() => setShowArtistsWithoutDatesInAgenda(true)}
+                    className={cn(
+                      "inline-flex items-center gap-2 rounded-full px-3 py-1.5 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                      showArtistsWithoutDatesInAgenda ? "bg-accent text-accent-foreground" : "text-muted-foreground",
+                    )}
+                    title="Inclure aussi les humoristes sans date"
+                  >
+                    <svg className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+                      <path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" />
+                      <circle cx="8.5" cy="7" r="4" />
+                      <path d="M20 8v6M17 11h6" />
+                    </svg>
+                    <span>Avec + sans</span>
+                  </button>
+                </div>
+                <div
+                  role="group"
+                  aria-label="Filtrage des dates"
+                  className="inline-flex rounded-full border bg-card p-1"
+                >
+                  <button
+                    type="button"
+                    aria-pressed={!showOnlySelectedDates}
+                    onClick={() => {
+                      setActiveArtistFilter(null);
+                      setShowOnlySelectedDates(false);
+                    }}
+                    className={cn(
+                      "rounded-full px-3 py-1.5 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                      !showOnlySelectedDates ? "bg-foreground text-background" : "text-muted-foreground",
+                    )}
+                  >
+                    Tous les artistes
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={showOnlySelectedDates}
+                    onClick={() => {
+                      setActiveArtistFilter(null);
+                      setShowOnlySelectedDates(true);
+                    }}
+                    className={cn(
+                      "rounded-full px-3 py-1.5 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                      showOnlySelectedDates ? "bg-accent text-accent-foreground" : "text-muted-foreground",
+                    )}
+                  >
+                    Retenues seulement
+                  </button>
+                </div>
               </div>
             </div>
           </CardHeader>
@@ -927,13 +955,13 @@ export function ArtistPlannerApp() {
                 </div>
 
                 <div className="mt-4 h-[calc(100dvh-23rem)] min-h-[320px] overflow-auto rounded-xl border bg-muted/10 p-2">
-                  {agendaArtistGroups.length === 0 ? (
+                  {surfaceArtistGroups.length === 0 ? (
                     <div className="flex h-full items-center justify-center rounded-lg border border-dashed bg-card text-sm text-muted-foreground">
                       Aucun humoriste à afficher dans l’agenda avec ce réglage.
                     </div>
                   ) : (
                     <AnnualArtistAgendaMatrix
-                      artistGroups={agendaArtistGroups}
+                      artistGroups={surfaceArtistGroups}
                       anchorYear={anchorYear}
                       onJumpToEvent={jumpToEvent}
                       activeArtistKey={activeArtistFilter}
@@ -944,11 +972,7 @@ export function ArtistPlannerApp() {
             ) : (
               <div className="h-[calc(100dvh-15rem)] min-h-[420px] overflow-auto rounded-xl border bg-muted/10 p-3">
                 <AvailableDatesListView
-                  filteredArtistGroups={filteredArtistGroups}
-                  activeArtistFilter={activeArtistFilter}
-                  showOnlySelectedDates={showOnlySelectedDates}
-                  onResetArtistFilter={() => setActiveArtistFilter(null)}
-                  onToggleShowOnlySelectedDates={() => setShowOnlySelectedDates((value) => !value)}
+                  filteredArtistGroups={surfaceArtistGroups}
                   focusedEventId={focusedEventId}
                 />
               </div>
@@ -1142,10 +1166,26 @@ export function ArtistPlannerApp() {
                         </p>
                         <div className="grid max-h-[calc(100dvh-16rem)] grid-cols-2 gap-3 overflow-auto rounded-xl border bg-muted/10 p-3 sm:grid-cols-3">
                           {parsedArtists.map((artist, index) => (
-                            <div
+                            <a
                               key={`${artist}-${index}`}
-                              className="rounded-lg border bg-card p-2 shadow-sm"
-                              title={artist}
+                              href={artistPageUrlByInput.get(artist) ?? "#"}
+                              target={artistPageUrlByInput.get(artist) ? "_blank" : undefined}
+                              rel={artistPageUrlByInput.get(artist) ? "noreferrer" : undefined}
+                              aria-disabled={!artistPageUrlByInput.get(artist)}
+                              className={cn(
+                                "rounded-lg border bg-card p-2 shadow-sm transition-colors",
+                                artistPageUrlByInput.get(artist)
+                                  ? "cursor-pointer hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                                  : "cursor-default opacity-80",
+                              )}
+                              title={
+                                artistPageUrlByInput.get(artist)
+                                  ? `Ouvrir la page de ${artist}`
+                                  : `${artist} (aucune page trouvée)`
+                              }
+                              onClick={(e) => {
+                                if (!artistPageUrlByInput.get(artist)) e.preventDefault();
+                              }}
                             >
                               <div className="rounded-sm border bg-background p-1">
                                 <ArtistAvatar
@@ -1158,7 +1198,7 @@ export function ArtistPlannerApp() {
                                   {artist}
                                 </p>
                               </div>
-                            </div>
+                            </a>
                           ))}
                         </div>
                       </>

@@ -22,6 +22,7 @@ type TicketmasterEvent = {
   _embedded?: {
     attractions?: Array<{
       name?: string;
+      url?: string;
       images?: TicketmasterImage[];
     }>;
     venues?: Array<{
@@ -52,6 +53,18 @@ type TicketmasterResponse = {
     totalElements?: number;
     totalPages?: number;
     number?: number;
+  };
+};
+
+type TicketmasterAttraction = {
+  name?: string;
+  url?: string;
+  images?: TicketmasterImage[];
+};
+
+type TicketmasterAttractionsResponse = {
+  _embedded?: {
+    attractions?: TicketmasterAttraction[];
   };
 };
 
@@ -113,6 +126,40 @@ function parseRetryAfterMs(value: string | null) {
   }
 
   return null;
+}
+
+function isTicketmasterArtistPageUrl(url: string | undefined): url is string {
+  return typeof url === "string" && /ticketmaster\.[^/]+\/(?:[a-z]{2}(?:-[a-z]{2})?\/)?(?:artiste|artist)\//i.test(url);
+}
+
+function toTicketmasterFrUrl(rawUrl: string | undefined) {
+  if (!rawUrl) return undefined;
+  try {
+    const url = new URL(rawUrl);
+    if (!/ticketmaster\./i.test(url.hostname)) return undefined;
+
+    url.protocol = "https:";
+    url.hostname = "www.ticketmaster.fr";
+
+    let pathname = url.pathname || "/";
+
+    // Replace locale prefix (e.g. /da, /en, /de-de) with /fr
+    if (/^\/[a-z]{2}(?:-[a-z]{2})?(\/|$)/i.test(pathname)) {
+      pathname = pathname.replace(/^\/[a-z]{2}(?:-[a-z]{2})?/i, "/fr");
+    } else if (!pathname.startsWith("/fr/")) {
+      pathname = pathname === "/" ? "/fr" : `/fr${pathname.startsWith("/") ? "" : "/"}${pathname}`;
+    }
+
+    // Normalize artist page segments to French naming when possible.
+    pathname = pathname
+      .replace(/\/artist\//i, "/artiste/")
+      .replace(/\/idartist(e)?\//i, "/idartiste/");
+
+    url.pathname = pathname;
+    return url.toString();
+  } catch {
+    return undefined;
+  }
 }
 
 function deriveDepartmentFromPostalCode(postalCode?: string) {
@@ -179,12 +226,47 @@ function pickBestImageUrl(images: TicketmasterImage[] | undefined) {
   return candidates[0]?.url;
 }
 
-function pickArtistImageUrl(event: TicketmasterEvent) {
-  const attractionImages = (event._embedded?.attractions ?? []).flatMap((attraction) => attraction.images ?? []);
+function pickBestMatchingAttraction(event: TicketmasterEvent, artistQuery?: string) {
+  const attractions = event._embedded?.attractions ?? [];
+  if (attractions.length === 0) return undefined;
+  if (!artistQuery) return attractions[0];
+
+  const normalizedQuery = toNormalizedText(artistQuery);
+  const ranked = attractions
+    .map((attraction) => {
+      const name = attraction.name?.trim() ?? "";
+      const normalizedName = toNormalizedText(name);
+      let score = 0;
+      if (normalizedName === normalizedQuery) score += 100;
+      if (normalizedName.includes(normalizedQuery)) score += 50;
+      if (normalizedQuery.includes(normalizedName)) score += 25;
+      return { attraction, score, nameLength: normalizedName.length };
+    })
+    .sort((a, b) => {
+      if (b.score !== a.score) return b.score - a.score;
+      return a.nameLength - b.nameLength;
+    });
+
+  return ranked[0]?.attraction ?? attractions[0];
+}
+
+function pickArtistImageUrl(event: TicketmasterEvent, artistQuery?: string) {
+  const matchedAttraction = pickBestMatchingAttraction(event, artistQuery);
+  const attractionImages = matchedAttraction?.images ?? (event._embedded?.attractions ?? []).flatMap((attraction) => attraction.images ?? []);
   return pickBestImageUrl(attractionImages) ?? pickBestImageUrl(event.images);
 }
 
-function normalizeTicketmasterEvent(event: TicketmasterEvent): ShowEvent | null {
+function pickArtistPageUrl(event: TicketmasterEvent, artistQuery?: string) {
+  const matchedAttraction = pickBestMatchingAttraction(event, artistQuery);
+  const attractionUrl = matchedAttraction?.url?.trim()
+    || (event._embedded?.attractions ?? [])
+      .map((attraction) => attraction.url?.trim())
+      .find((url): url is string => Boolean(url));
+
+  return toTicketmasterFrUrl(attractionUrl) || toTicketmasterFrUrl(event.url);
+}
+
+function normalizeTicketmasterEvent(event: TicketmasterEvent, artistQuery?: string): ShowEvent | null {
   const startsAt = parseStartsAt(event);
   if (!startsAt) return null;
 
@@ -194,19 +276,21 @@ function normalizeTicketmasterEvent(event: TicketmasterEvent): ShowEvent | null 
 
   const city = buildCityLabel(event);
   const department = deriveDepartmentFromPostalCode(venue?.postalCode);
-  const artistName = event.name?.trim() || "Artiste non précisé";
+  const matchedAttraction = pickBestMatchingAttraction(event, artistQuery);
+  const artistName = matchedAttraction?.name?.trim() || event.name?.trim() || "Artiste non précisé";
   const id = event.id ? `tm-${event.id}` : `tm-${toNormalizedText(artistName)}-${new Date(startsAt).getTime()}`;
 
   return {
     id,
     artistName,
-    artistImageUrl: pickArtistImageUrl(event),
+    artistImageUrl: pickArtistImageUrl(event, artistQuery),
+    artistUrl: pickArtistPageUrl(event, artistQuery),
     city,
     department,
     venue: buildVenueLabel(event),
     startsAt: new Date(startsAt).toISOString(),
     priceEur: estimatePriceEur(event),
-    ticketUrl: event.url || "https://www.ticketmaster.fr",
+    ticketUrl: toTicketmasterFrUrl(event.url) || "https://www.ticketmaster.fr/fr",
   };
 }
 
@@ -268,6 +352,75 @@ async function fetchTicketmasterPage({
   );
 }
 
+async function fetchTicketmasterAttractions({
+  apiKey,
+  artistName,
+}: {
+  apiKey: string;
+  artistName: string;
+}) {
+  const url = new URL("https://app.ticketmaster.com/discovery/v2/attractions.json");
+  url.searchParams.set("apikey", apiKey);
+  url.searchParams.set("keyword", artistName);
+  url.searchParams.set("countryCode", "FR");
+  url.searchParams.set("size", "10");
+  url.searchParams.set("locale", "fr-fr,*");
+
+  let last429Body = "";
+
+  for (let attempt = 0; attempt <= TM_MAX_RETRIES_ON_429; attempt += 1) {
+    await waitForTicketmasterRequestSlot();
+
+    const response = await fetch(url, {
+      headers: { Accept: "application/json" },
+      cache: "no-store",
+    });
+
+    if (response.ok) {
+      return (await response.json()) as TicketmasterAttractionsResponse;
+    }
+
+    const text = await response.text().catch(() => "");
+    if (response.status === 429 && attempt < TM_MAX_RETRIES_ON_429) {
+      last429Body = text;
+      const retryAfterMs = parseRetryAfterMs(response.headers.get("retry-after"));
+      const backoffMs = retryAfterMs ?? TM_429_BASE_BACKOFF_MS * (attempt + 1);
+      const jitterMs = Math.floor(Math.random() * 250);
+      await sleep(backoffMs + jitterMs);
+      continue;
+    }
+
+    throw new Error(`Ticketmaster HTTP ${response.status}: ${text.slice(0, 300)}`);
+  }
+
+  throw new Error(
+    `Ticketmaster HTTP 429: Limite de requêtes atteinte après retries automatiques.${last429Body ? ` ${last429Body.slice(0, 220)}` : ""}`,
+  );
+}
+
+function pickAttractionArtistUrl(attractions: TicketmasterAttraction[] | undefined, artistQuery: string) {
+  const normalizedQuery = toNormalizedText(artistQuery);
+  const candidates = (attractions ?? [])
+    .map((attraction) => ({
+      url: attraction.url?.trim(),
+      normalizedName: toNormalizedText(attraction.name ?? ""),
+    }))
+    .filter((item): item is { url: string; normalizedName: string } => isTicketmasterArtistPageUrl(item.url))
+    .sort((a, b) => {
+      const aExact = a.normalizedName === normalizedQuery ? 1 : 0;
+      const bExact = b.normalizedName === normalizedQuery ? 1 : 0;
+      if (aExact !== bExact) return bExact - aExact;
+
+      const aContains = a.normalizedName.includes(normalizedQuery) ? 1 : 0;
+      const bContains = b.normalizedName.includes(normalizedQuery) ? 1 : 0;
+      if (aContains !== bContains) return bContains - aContains;
+
+      return a.normalizedName.length - b.normalizedName.length;
+    });
+
+  return candidates[0]?.url;
+}
+
 export async function fetchShowsFromTicketmaster(input: TicketmasterFetchInput): Promise<ShowEvent[]> {
   const apiKey = input.apiKeyOverride?.trim() || process.env.TICKETMASTER_API_KEY;
   if (!apiKey) {
@@ -301,6 +454,14 @@ export async function fetchShowsFromTicketmaster(input: TicketmasterFetchInput):
   const byId = new Map<string, ShowEvent>();
 
   for (const artistName of artistNames) {
+    let artistPageUrlFromAttractions: string | undefined;
+    try {
+      const attractionsPayload = await fetchTicketmasterAttractions({ apiKey, artistName });
+      artistPageUrlFromAttractions = pickAttractionArtistUrl(attractionsPayload._embedded?.attractions, artistName);
+    } catch {
+      artistPageUrlFromAttractions = undefined;
+    }
+
     let currentPage = 0;
     let totalPages = 1;
 
@@ -317,7 +478,7 @@ export async function fetchShowsFromTicketmaster(input: TicketmasterFetchInput):
       totalPages = payload.page?.totalPages ?? 1;
 
       for (const event of events) {
-        const normalized = normalizeTicketmasterEvent(event);
+        const normalized = normalizeTicketmasterEvent(event, artistName);
         if (!normalized) continue;
 
         const eventYear = new Date(normalized.startsAt).getFullYear();
@@ -336,7 +497,14 @@ export async function fetchShowsFromTicketmaster(input: TicketmasterFetchInput):
           continue;
         }
 
-        byId.set(normalized.id, normalized);
+        const normalizedArtistUrl = isTicketmasterArtistPageUrl(normalized.artistUrl)
+          ? normalized.artistUrl
+          : artistPageUrlFromAttractions;
+
+        byId.set(normalized.id, {
+          ...normalized,
+          artistUrl: normalizedArtistUrl,
+        });
       }
 
       currentPage += 1;

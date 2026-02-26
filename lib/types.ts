@@ -2,6 +2,7 @@ export type ShowEvent = {
   id: string;
   artistName: string;
   artistImageUrl?: string;
+  artistUrl?: string;
   city: string;
   department: string;
   venue: string;
