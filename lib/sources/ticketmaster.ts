@@ -1,0 +1,347 @@
+import type { ShowEvent } from "@/lib/types";
+
+export type TicketmasterFetchInput = {
+  artistNames: string[];
+  departments: string[];
+  years: number[];
+  apiKeyOverride?: string;
+};
+
+type TicketmasterEvent = {
+  images?: TicketmasterImage[];
+  id?: string;
+  name?: string;
+  url?: string;
+  dates?: {
+    start?: {
+      dateTime?: string;
+      localDate?: string;
+      localTime?: string;
+    };
+  };
+  _embedded?: {
+    attractions?: Array<{
+      name?: string;
+      images?: TicketmasterImage[];
+    }>;
+    venues?: Array<{
+      name?: string;
+      city?: { name?: string };
+      postalCode?: string;
+      address?: { line1?: string };
+      state?: { name?: string; stateCode?: string };
+      country?: { countryCode?: string };
+    }>;
+  };
+  priceRanges?: Array<{ min?: number; max?: number; currency?: string }>;
+};
+
+type TicketmasterImage = {
+  url?: string;
+  width?: number;
+  height?: number;
+  ratio?: string;
+  fallback?: boolean;
+};
+
+type TicketmasterResponse = {
+  _embedded?: {
+    events?: TicketmasterEvent[];
+  };
+  page?: {
+    totalElements?: number;
+    totalPages?: number;
+    number?: number;
+  };
+};
+
+const TM_MIN_REQUEST_INTERVAL_MS = 350;
+const TM_MAX_RETRIES_ON_429 = 4;
+const TM_429_BASE_BACKOFF_MS = 900;
+let ticketmasterLastRequestAt = 0;
+let ticketmasterRateLimitQueue: Promise<void> = Promise.resolve();
+
+function toNormalizedText(value: string) {
+  return value
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/\p{Diacritic}/gu, "")
+    .trim();
+}
+
+function uniq<T>(values: T[]) {
+  return Array.from(new Set(values));
+}
+
+function sleep(ms: number) {
+  return new Promise<void>((resolve) => {
+    setTimeout(resolve, ms);
+  });
+}
+
+async function waitForTicketmasterRequestSlot() {
+  let release!: () => void;
+  const previous = ticketmasterRateLimitQueue;
+  ticketmasterRateLimitQueue = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+
+  await previous;
+  try {
+    const elapsed = Date.now() - ticketmasterLastRequestAt;
+    const waitMs = Math.max(0, TM_MIN_REQUEST_INTERVAL_MS - elapsed);
+    if (waitMs > 0) {
+      await sleep(waitMs);
+    }
+    ticketmasterLastRequestAt = Date.now();
+  } finally {
+    release();
+  }
+}
+
+function parseRetryAfterMs(value: string | null) {
+  if (!value) return null;
+  const seconds = Number(value);
+  if (Number.isFinite(seconds) && seconds >= 0) {
+    return Math.ceil(seconds * 1000);
+  }
+
+  const retryDate = new Date(value);
+  const diff = retryDate.getTime() - Date.now();
+  if (Number.isFinite(diff) && diff > 0) {
+    return diff;
+  }
+
+  return null;
+}
+
+function deriveDepartmentFromPostalCode(postalCode?: string) {
+  if (!postalCode) return "";
+  const digits = postalCode.replace(/\D/g, "");
+  if (digits.length < 2) return "";
+
+  // FR overseas departments use 3-digit prefixes.
+  if (["971", "972", "973", "974", "976"].includes(digits.slice(0, 3))) {
+    return digits.slice(0, 3);
+  }
+
+  // Corsica postal codes (20xxx) map to 2A/2B but need city/INSEE to disambiguate.
+  if (digits.slice(0, 2) === "20") {
+    return "20";
+  }
+
+  return digits.slice(0, 2);
+}
+
+function estimatePriceEur(event: TicketmasterEvent) {
+  const price = event.priceRanges?.[0];
+  if (!price) return 0;
+  const value = typeof price.min === "number" ? price.min : typeof price.max === "number" ? price.max : 0;
+  return Math.round(value);
+}
+
+function parseStartsAt(event: TicketmasterEvent) {
+  const start = event.dates?.start;
+  if (start?.dateTime) return start.dateTime;
+  if (start?.localDate && start?.localTime) return `${start.localDate}T${start.localTime}`;
+  if (start?.localDate) return `${start.localDate}T20:00:00`;
+  return null;
+}
+
+function buildVenueLabel(event: TicketmasterEvent) {
+  const venue = event._embedded?.venues?.[0];
+  return venue?.name || venue?.address?.line1 || "Salle non précisée";
+}
+
+function buildCityLabel(event: TicketmasterEvent) {
+  const venue = event._embedded?.venues?.[0];
+  return venue?.city?.name || venue?.state?.name || "Ville non précisée";
+}
+
+function pickBestImageUrl(images: TicketmasterImage[] | undefined) {
+  const candidates = (images ?? [])
+    .filter((image): image is TicketmasterImage & { url: string } => typeof image.url === "string" && image.url.length > 0)
+    .sort((a, b) => {
+      const aFallback = a.fallback ? 1 : 0;
+      const bFallback = b.fallback ? 1 : 0;
+      if (aFallback !== bFallback) return aFallback - bFallback;
+
+      const aWidth = typeof a.width === "number" ? a.width : 0;
+      const bWidth = typeof b.width === "number" ? b.width : 0;
+      const targetWidth = 480;
+      const aDistance = Math.abs(aWidth - targetWidth);
+      const bDistance = Math.abs(bWidth - targetWidth);
+      if (aDistance !== bDistance) return aDistance - bDistance;
+
+      return bWidth - aWidth;
+    });
+
+  return candidates[0]?.url;
+}
+
+function pickArtistImageUrl(event: TicketmasterEvent) {
+  const attractionImages = (event._embedded?.attractions ?? []).flatMap((attraction) => attraction.images ?? []);
+  return pickBestImageUrl(attractionImages) ?? pickBestImageUrl(event.images);
+}
+
+function normalizeTicketmasterEvent(event: TicketmasterEvent): ShowEvent | null {
+  const startsAt = parseStartsAt(event);
+  if (!startsAt) return null;
+
+  const venue = event._embedded?.venues?.[0];
+  const countryCode = venue?.country?.countryCode;
+  if (countryCode && countryCode !== "FR") return null;
+
+  const city = buildCityLabel(event);
+  const department = deriveDepartmentFromPostalCode(venue?.postalCode);
+  const artistName = event.name?.trim() || "Artiste non précisé";
+  const id = event.id ? `tm-${event.id}` : `tm-${toNormalizedText(artistName)}-${new Date(startsAt).getTime()}`;
+
+  return {
+    id,
+    artistName,
+    artistImageUrl: pickArtistImageUrl(event),
+    city,
+    department,
+    venue: buildVenueLabel(event),
+    startsAt: new Date(startsAt).toISOString(),
+    priceEur: estimatePriceEur(event),
+    ticketUrl: event.url || "https://www.ticketmaster.fr",
+  };
+}
+
+async function fetchTicketmasterPage({
+  apiKey,
+  artistName,
+  startDateTime,
+  endDateTime,
+  page,
+}: {
+  apiKey: string;
+  artistName: string;
+  startDateTime: string;
+  endDateTime: string;
+  page: number;
+}) {
+  const url = new URL("https://app.ticketmaster.com/discovery/v2/events.json");
+  url.searchParams.set("apikey", apiKey);
+  url.searchParams.set("keyword", artistName);
+  url.searchParams.set("countryCode", "FR");
+  url.searchParams.set("size", "50");
+  url.searchParams.set("page", String(page));
+  url.searchParams.set("sort", "date,asc");
+  url.searchParams.set("startDateTime", startDateTime);
+  url.searchParams.set("endDateTime", endDateTime);
+  url.searchParams.set("locale", "fr-fr,*");
+
+  let last429Body = "";
+
+  for (let attempt = 0; attempt <= TM_MAX_RETRIES_ON_429; attempt += 1) {
+    await waitForTicketmasterRequestSlot();
+
+    const response = await fetch(url, {
+      headers: {
+        Accept: "application/json",
+      },
+      cache: "no-store",
+    });
+
+    if (response.ok) {
+      return (await response.json()) as TicketmasterResponse;
+    }
+
+    const text = await response.text().catch(() => "");
+    if (response.status === 429 && attempt < TM_MAX_RETRIES_ON_429) {
+      last429Body = text;
+      const retryAfterMs = parseRetryAfterMs(response.headers.get("retry-after"));
+      const backoffMs = retryAfterMs ?? TM_429_BASE_BACKOFF_MS * (attempt + 1);
+      const jitterMs = Math.floor(Math.random() * 250);
+      await sleep(backoffMs + jitterMs);
+      continue;
+    }
+
+    throw new Error(`Ticketmaster HTTP ${response.status}: ${text.slice(0, 300)}`);
+  }
+
+  throw new Error(
+    `Ticketmaster HTTP 429: Limite de requêtes atteinte après retries automatiques.${last429Body ? ` ${last429Body.slice(0, 220)}` : ""}`,
+  );
+}
+
+export async function fetchShowsFromTicketmaster(input: TicketmasterFetchInput): Promise<ShowEvent[]> {
+  const apiKey = input.apiKeyOverride?.trim() || process.env.TICKETMASTER_API_KEY;
+  if (!apiKey) {
+    throw new Error("TICKETMASTER_API_KEY manquante. Ajoute-la dans l'environnement pour activer la collecte web.");
+  }
+
+  const artistNames = uniq(input.artistNames.map((a) => a.trim()).filter(Boolean));
+  if (artistNames.length === 0) {
+    return [];
+  }
+
+  const departments = uniq(input.departments.map((d) => d.trim()));
+  const now = new Date();
+  const defaultYears = [now.getFullYear(), now.getFullYear() + 1];
+  const years = uniq(input.years.filter((y) => Number.isInteger(y))).sort((a, b) => a - b);
+  const effectiveYears = years.length > 0 ? years : defaultYears;
+  const yearSet = new Set(effectiveYears);
+
+  const minYear = effectiveYears[0];
+  const maxYear = effectiveYears[effectiveYears.length - 1];
+  const start = new Date(Date.UTC(minYear, 0, 1, 0, 0, 0));
+  const end = new Date(Date.UTC(maxYear + 1, 0, 1, 0, 0, 0));
+  if (start < now) {
+    start.setTime(now.getTime());
+  }
+
+  // Ticketmaster expects UTC ISO timestamps with millis and Z.
+  const startDateTime = start.toISOString().replace(/\.\d{3}Z$/, "Z");
+  const endDateTime = new Date(end.getTime() - 1000).toISOString().replace(/\.\d{3}Z$/, "Z");
+
+  const byId = new Map<string, ShowEvent>();
+
+  for (const artistName of artistNames) {
+    let currentPage = 0;
+    let totalPages = 1;
+
+    while (currentPage < totalPages && currentPage < 4) {
+      const payload = await fetchTicketmasterPage({
+        apiKey,
+        artistName,
+        startDateTime,
+        endDateTime,
+        page: currentPage,
+      });
+
+      const events = payload._embedded?.events ?? [];
+      totalPages = payload.page?.totalPages ?? 1;
+
+      for (const event of events) {
+        const normalized = normalizeTicketmasterEvent(event);
+        if (!normalized) continue;
+
+        const eventYear = new Date(normalized.startsAt).getFullYear();
+        if (!yearSet.has(eventYear)) {
+          continue;
+        }
+
+        if (departments.length > 0 && normalized.department && !departments.includes(normalized.department)) {
+          continue;
+        }
+
+        // Keep only strong matches on artist name for MVP to reduce noise from keyword search.
+        const normalizedArtistQuery = toNormalizedText(artistName);
+        const normalizedEventName = toNormalizedText(normalized.artistName);
+        if (!normalizedEventName.includes(normalizedArtistQuery)) {
+          continue;
+        }
+
+        byId.set(normalized.id, normalized);
+      }
+
+      currentPage += 1;
+    }
+  }
+
+  return Array.from(byId.values()).sort((a, b) => new Date(a.startsAt).getTime() - new Date(b.startsAt).getTime());
+}

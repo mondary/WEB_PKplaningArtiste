@@ -1,0 +1,40 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --background: 210 20% 98%;
+  --foreground: 222 47% 11%;
+  --card: 0 0% 100%;
+  --card-foreground: 222 47% 11%;
+  --primary: 213 94% 43%;
+  --primary-foreground: 210 40% 98%;
+  --secondary: 210 17% 94%;
+  --secondary-foreground: 222 47% 11%;
+  --muted: 210 17% 95%;
+  --muted-foreground: 215 16% 47%;
+  --accent: 213 100% 96%;
+  --accent-foreground: 213 94% 32%;
+  --border: 214 22% 89%;
+  --input: 214 22% 89%;
+  --ring: 213 94% 43%;
+  --radius: 0.9rem;
+}
+
+* {
+  border-color: hsl(var(--border));
+}
+
+body {
+  @apply bg-background text-foreground antialiased;
+}
+
+input[type="number"]::-webkit-outer-spin-button,
+input[type="number"]::-webkit-inner-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+
+input[type="number"] {
+  -moz-appearance: textfield;
+}
