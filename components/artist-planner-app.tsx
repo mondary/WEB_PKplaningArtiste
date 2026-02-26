@@ -70,6 +70,7 @@ const STORAGE_KEYS = {
   events: "planning-artiste:mvp-events",
   filters: "planning-artiste:mvp-filters",
   ticketmasterApiKey: "planning-artiste:ticketmaster-api-key",
+  selectedArtistMonthCells: "planning-artiste:selected-artist-month-cells",
 } as const;
 
 function normalizeText(value: string) {
@@ -88,6 +89,23 @@ function eventAnchorId(eventId: string) {
   return `event-row-${eventId}`;
 }
 
+function artistMonthCellKey(artistName: string, year: number, monthIndex: number) {
+  return `${normalizeText(artistName)}::${year}-${monthIndex}`;
+}
+
+function hasManualSelectedMonthForArtist(selectedKeys: Set<string>, artistName: string) {
+  const prefix = `${normalizeText(artistName)}::`;
+  for (const key of selectedKeys) {
+    if (key.startsWith(prefix)) return true;
+  }
+  return false;
+}
+
+function isEventInManualSelectedMonth(event: ShowEvent, selectedKeys: Set<string>) {
+  const date = new Date(event.startsAt);
+  return selectedKeys.has(artistMonthCellKey(event.artistName, date.getFullYear(), date.getMonth()));
+}
+
 function getInitials(name: string) {
   return name
     .split(/\s+/)
@@ -98,7 +116,7 @@ function getInitials(name: string) {
 }
 
 function isTicketmasterArtistPageUrl(url: string | undefined): url is string {
-  return typeof url === "string" && /ticketmaster\.fr\/fr\/artiste\//i.test(url);
+  return typeof url === "string" && /ticketmaster\.fr\/(?:fr(?:-[a-z]{2})?\/)?(?:artiste|artist)\//i.test(url);
 }
 
 function getWeekdayMonFirst(date: Date) {
@@ -252,11 +270,15 @@ function MiniCalendarMonth({
   monthIndex,
   matchCountByDay,
   selectedCountByDay,
+  isActive,
+  onClick,
 }: {
   year: number;
   monthIndex: number;
   matchCountByDay: Map<string, number>;
   selectedCountByDay: Map<string, number>;
+  isActive?: boolean;
+  onClick?: () => void;
 }) {
   const cells = getMonthDays(year, monthIndex);
   const monthDate = new Date(year, monthIndex, 1);
@@ -266,10 +288,20 @@ function MiniCalendarMonth({
   }).length;
 
   return (
-    <div className="rounded-lg border bg-card p-2">
+    <button
+      type="button"
+      onClick={onClick}
+      aria-pressed={isActive}
+      className={cn(
+        "w-full rounded-lg border bg-card p-2 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+        isActive && "border-primary bg-primary/10",
+      )}
+    >
       <div className="mb-2 flex items-center justify-between gap-2">
-        <p className="text-[11px] font-semibold capitalize text-foreground">{monthFormatter.format(monthDate)}</p>
-        <span className="text-[10px] tabular-nums text-muted-foreground">{monthEvents}</span>
+        <p className={cn("text-[11px] font-semibold capitalize text-foreground", isActive && "text-primary")}>
+          {monthFormatter.format(monthDate)}
+        </p>
+        <span className={cn("text-[10px] tabular-nums text-muted-foreground", isActive && "text-primary")}>{monthEvents}</span>
       </div>
       <div className="mb-1 grid grid-cols-7 gap-1 text-[9px] text-muted-foreground">
         {["L", "M", "M", "J", "V", "S", "D"].map((d, idx) => (
@@ -298,6 +330,7 @@ function MiniCalendarMonth({
                 !hasEvent && "text-muted-foreground/70",
                 hasEvent && "bg-accent text-accent-foreground",
                 selected > 0 && "bg-foreground text-background",
+                isActive && !hasEvent && "text-primary/80",
               )}
               title={
                 hasEvent
@@ -310,7 +343,7 @@ function MiniCalendarMonth({
           );
         })}
       </div>
-    </div>
+    </button>
   );
 }
 
@@ -319,11 +352,15 @@ function AnnualArtistAgendaMatrix({
   anchorYear,
   onJumpToEvent,
   activeArtistKey,
+  selectedArtistMonthCellKeys,
+  onToggleArtistMonthCell,
 }: {
   artistGroups: ArtistGroup[];
   anchorYear: number;
   onJumpToEvent: (eventId: string, artistName: string) => void;
   activeArtistKey: string | null;
+  selectedArtistMonthCellKeys: Set<string>;
+  onToggleArtistMonthCell: (cellKey: string) => void;
 }) {
   const monthCells = Array.from({ length: 12 }, (_, monthIndex) => monthIndex);
 
@@ -353,6 +390,7 @@ function AnnualArtistAgendaMatrix({
               const eventDate = new Date(event.startsAt);
               return eventDate.getFullYear() === anchorYear && group.selectedIds.has(event.id);
             }).length;
+            const rowPrimaryEvent = group.events.find((event) => new Date(event.startsAt).getFullYear() === anchorYear) ?? group.events[0];
 
             return (
               <div
@@ -364,15 +402,35 @@ function AnnualArtistAgendaMatrix({
               >
                 <div className="px-3 py-2">
                   <div className="flex items-center gap-2">
-                    <ArtistAvatar name={group.artistName} imageUrl={group.artistImageUrl} className="size-9" />
+                    {group.artistUrl ? (
+                      <a
+                        href={group.artistUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        title={`Ouvrir la page artiste: ${group.artistName}`}
+                      >
+                        <ArtistAvatar
+                          name={group.artistName}
+                          imageUrl={rowPrimaryEvent?.showImageUrl ?? group.artistImageUrl}
+                          className="size-10"
+                        />
+                      </a>
+                    ) : (
+                      <ArtistAvatar
+                        name={group.artistName}
+                        imageUrl={rowPrimaryEvent?.showImageUrl ?? group.artistImageUrl}
+                        className="size-10"
+                      />
+                    )}
                     <div className="min-w-0">
-                      {group.artistUrl ? (
+                      {rowPrimaryEvent?.ticketUrl ? (
                         <a
-                          href={group.artistUrl}
+                          href={rowPrimaryEvent.ticketUrl}
                           target="_blank"
                           rel="noreferrer"
                           className="block truncate text-xs font-semibold underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                          title={`Ouvrir la page artiste: ${group.artistName}`}
+                          title={`Ouvrir le spectacle: ${group.artistName}`}
                         >
                           {group.artistName}
                         </a>
@@ -386,10 +444,30 @@ function AnnualArtistAgendaMatrix({
                   </div>
                 </div>
 
-                {buckets.map((events, monthIndex) => (
-                  <div key={`${group.artistName}-${monthIndex}`} className="min-h-14 border-l px-1 py-1">
+                {buckets.map((events, monthIndex) => {
+                  const cellKey = artistMonthCellKey(group.artistName, anchorYear, monthIndex);
+                  const isActiveCell = selectedArtistMonthCellKeys.has(cellKey);
+
+                  return (
+                  <div
+                    key={`${group.artistName}-${monthIndex}`}
+                    role="button"
+                    tabIndex={0}
+                    aria-pressed={isActiveCell}
+                    onClick={() => onToggleArtistMonthCell(cellKey)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" || e.key === " ") {
+                        e.preventDefault();
+                        onToggleArtistMonthCell(cellKey);
+                      }
+                    }}
+                    className={cn(
+                      "min-h-14 border-l px-1 py-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+                      isActiveCell && "bg-blue-700/20 ring-1 ring-inset ring-blue-700/40",
+                    )}
+                  >
                     {events.length === 0 ? (
-                      <div className="flex h-full items-center justify-center text-[10px] text-muted-foreground">·</div>
+                      <div className={cn("flex h-full items-center justify-center text-[10px] text-muted-foreground", isActiveCell && "text-blue-700")}>·</div>
                     ) : (
                       <div className="flex flex-wrap gap-1">
                         {events.map((event) => {
@@ -408,7 +486,10 @@ function AnnualArtistAgendaMatrix({
                               )}
                               title={`Ouvrir le spectacle · ${group.artistName} · ${dateFormatter.format(eventDate)} · ${event.city} (${event.department})`}
                               aria-label={`Ouvrir le spectacle de ${group.artistName}, ${dateFormatter.format(eventDate)}, ${event.city} (${event.department})`}
-                              onClick={() => onJumpToEvent(event.id, group.artistName)}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                onJumpToEvent(event.id, group.artistName);
+                              }}
                             >
                               {dayLabel}
                             </a>
@@ -417,7 +498,7 @@ function AnnualArtistAgendaMatrix({
                       </div>
                     )}
                   </div>
-                ))}
+                )})}
               </div>
             );
           })}
@@ -492,6 +573,22 @@ function AvailableDatesListView({
                             <p className="mt-1 text-[11px] text-muted-foreground">{dateFormatter.format(new Date(event.startsAt)).split(",")[0]}</p>
                           </div>
                           <div className="min-w-0">
+                            <div className="mb-2 flex items-center gap-2">
+                              <ArtistAvatar
+                                name={group.artistName}
+                                imageUrl={event.showImageUrl ?? group.artistImageUrl}
+                                className="size-7 rounded-full"
+                              />
+                              <a
+                                href={event.ticketUrl}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="truncate text-xs font-medium text-muted-foreground underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                                title={`Ouvrir le spectacle: ${group.artistName}`}
+                              >
+                                {group.artistName}
+                              </a>
+                            </div>
                             <a
                               href={event.ticketUrl}
                               target="_blank"
@@ -553,19 +650,30 @@ export function ArtistPlannerApp() {
   const [isHydrated, setIsHydrated] = useState(false);
   const [isDriverDrawerOpen, setIsDriverDrawerOpen] = useState(false);
   const [showArtistsWithoutDatesInAgenda, setShowArtistsWithoutDatesInAgenda] = useState(false);
+  const [activeAgendaMonthKey, setActiveAgendaMonthKey] = useState<string | null>(null);
+  const [selectedArtistMonthCellKeys, setSelectedArtistMonthCellKeys] = useState<Set<string>>(() => new Set());
   const [mainSurfaceView, setMainSurfaceView] = useState<MainSurfaceView>("agenda");
   const [activeArtistFilter, setActiveArtistFilter] = useState<string | null>(null);
   const [showOnlySelectedDates, setShowOnlySelectedDates] = useState(false);
   const [focusedEventId, setFocusedEventId] = useState<string | null>(null);
+  function stripAutoSelections(nextPlan: PlanResult): PlanResult {
+    return {
+      ...nextPlan,
+      selectedEvents: [],
+      totalCost: 0,
+    };
+  }
   const [plan, setPlan] = useState<PlanResult>(() =>
-    buildPlan(MOCK_SHOW_EVENTS, {
-      departments: ["75", "92"],
-      artistNames: ["Fary", "Haroun", "Nora Hamzawi"],
-      years: yearChoices,
-      budgetMax: 150,
-      maxEventsPerWeek: 2,
-      allowedWeekdays: [4, 5, 6],
-    }),
+    stripAutoSelections(
+      buildPlan(MOCK_SHOW_EVENTS, {
+        departments: ["75", "92"],
+        artistNames: ["Fary", "Haroun", "Nora Hamzawi"],
+        years: yearChoices,
+        budgetMax: 150,
+        maxEventsPerWeek: 2,
+        allowedWeekdays: [4, 5, 6],
+      }),
+    ),
   );
 
   const parsedDepartments = parseDepartments(departmentsInput);
@@ -574,14 +682,18 @@ export function ArtistPlannerApp() {
   const filteredArtistGroups = artistGroups
     .map((group) => ({
       ...group,
-      events: showOnlySelectedDates ? group.events.filter((event) => group.selectedIds.has(event.id)) : group.events,
+      events: showOnlySelectedDates
+        ? group.events.filter(
+            (event) => group.selectedIds.has(event.id) || isEventInManualSelectedMonth(event, selectedArtistMonthCellKeys),
+          )
+        : group.events,
     }))
     .filter((group) => {
       if (activeArtistFilter && normalizeText(group.artistName) !== activeArtistFilter) {
         return false;
       }
       if (showOnlySelectedDates) {
-        return group.events.length > 0;
+        return group.events.length > 0 || hasManualSelectedMonthForArtist(selectedArtistMonthCellKeys, group.artistName);
       }
       return true;
     });
@@ -591,7 +703,9 @@ export function ArtistPlannerApp() {
   const artistsFoundCount = artistGroups.filter((group) => group.events.length > 0).length;
   const surfaceArtistGroups = showArtistsWithoutDatesInAgenda
     ? filteredArtistGroups
-    : filteredArtistGroups.filter((group) => group.events.length > 0);
+    : filteredArtistGroups.filter(
+        (group) => group.events.length > 0 || hasManualSelectedMonthForArtist(selectedArtistMonthCellKeys, group.artistName),
+      );
   const artistImageByInput = new Map<string, string>();
   const artistPageUrlByInput = new Map<string, string>();
 
@@ -620,14 +734,16 @@ export function ArtistPlannerApp() {
   }
 
   function runPlanner(events: ShowEvent[]) {
-    return buildPlan(events, {
-      departments: parseDepartments(departmentsInput),
-      artistNames: parseArtists(artistsInput),
-      years: selectedYears,
-      budgetMax,
-      maxEventsPerWeek,
-      allowedWeekdays,
-    });
+    return stripAutoSelections(
+      buildPlan(events, {
+        departments: parseDepartments(departmentsInput),
+        artistNames: parseArtists(artistsInput),
+        years: selectedYears,
+        budgetMax,
+        maxEventsPerWeek,
+        allowedWeekdays,
+      }),
+    );
   }
 
   useEffect(() => {
@@ -635,6 +751,7 @@ export function ArtistPlannerApp() {
       const storedEvents = window.localStorage.getItem(STORAGE_KEYS.events);
       const storedFilters = window.localStorage.getItem(STORAGE_KEYS.filters);
       const storedApiKey = window.localStorage.getItem(STORAGE_KEYS.ticketmasterApiKey);
+      const storedSelectedArtistMonthCells = window.localStorage.getItem(STORAGE_KEYS.selectedArtistMonthCells);
 
       const nextEvents = storedEvents ? (JSON.parse(storedEvents) as ShowEvent[]) : MOCK_SHOW_EVENTS;
       let nextDepartments = departmentsInput;
@@ -665,16 +782,30 @@ export function ArtistPlannerApp() {
       setSelectedYears(nextYears);
       setBudgetMax(Math.max(0, nextBudgetMax));
       setAllowedWeekdays(nextAllowedWeekdays.length > 0 ? nextAllowedWeekdays : []);
+      if (storedSelectedArtistMonthCells) {
+        try {
+          const parsed = JSON.parse(storedSelectedArtistMonthCells) as unknown;
+          if (Array.isArray(parsed)) {
+            setSelectedArtistMonthCellKeys(
+              new Set(parsed.filter((value): value is string => typeof value === "string" && value.length > 0)),
+            );
+          }
+        } catch {
+          setSelectedArtistMonthCellKeys(new Set());
+        }
+      }
 
       setPlan(
-        buildPlan(Array.isArray(nextEvents) && nextEvents.length > 0 ? nextEvents : MOCK_SHOW_EVENTS, {
-          departments: parseDepartments(nextDepartments),
-          artistNames: parseArtists(nextArtists),
-          years: nextYears,
-          budgetMax: Math.max(0, nextBudgetMax),
-          maxEventsPerWeek,
-          allowedWeekdays: nextAllowedWeekdays.length > 0 ? nextAllowedWeekdays : [],
-        }),
+        stripAutoSelections(
+          buildPlan(Array.isArray(nextEvents) && nextEvents.length > 0 ? nextEvents : MOCK_SHOW_EVENTS, {
+            departments: parseDepartments(nextDepartments),
+            artistNames: parseArtists(nextArtists),
+            years: nextYears,
+            budgetMax: Math.max(0, nextBudgetMax),
+            maxEventsPerWeek,
+            allowedWeekdays: nextAllowedWeekdays.length > 0 ? nextAllowedWeekdays : [],
+          }),
+        ),
       );
     } catch {
       setImportMessage("Impossible de charger les données locales, utilisation des données de démonstration.");
@@ -694,6 +825,15 @@ export function ArtistPlannerApp() {
 
     window.localStorage.setItem(STORAGE_KEYS.ticketmasterApiKey, ticketmasterApiKey);
   }, [isHydrated, ticketmasterApiKey]);
+
+  useEffect(() => {
+    if (!isHydrated) return;
+
+    window.localStorage.setItem(
+      STORAGE_KEYS.selectedArtistMonthCells,
+      JSON.stringify(Array.from(selectedArtistMonthCellKeys)),
+    );
+  }, [isHydrated, selectedArtistMonthCellKeys]);
 
   useEffect(() => {
     if (!isHydrated) return;
@@ -949,6 +1089,12 @@ export function ArtistPlannerApp() {
                         monthIndex={month.monthIndex}
                         matchCountByDay={matchCountByDay}
                         selectedCountByDay={selectedCountByDay}
+                        isActive={activeAgendaMonthKey === `${month.year}-${month.monthIndex}`}
+                        onClick={() =>
+                          setActiveAgendaMonthKey((current) =>
+                            current === `${month.year}-${month.monthIndex}` ? null : `${month.year}-${month.monthIndex}`,
+                          )
+                        }
                       />
                     </div>
                   ))}
@@ -965,6 +1111,18 @@ export function ArtistPlannerApp() {
                       anchorYear={anchorYear}
                       onJumpToEvent={jumpToEvent}
                       activeArtistKey={activeArtistFilter}
+                      selectedArtistMonthCellKeys={selectedArtistMonthCellKeys}
+                      onToggleArtistMonthCell={(cellKey) =>
+                        setSelectedArtistMonthCellKeys((current) => {
+                          const next = new Set(current);
+                          if (next.has(cellKey)) {
+                            next.delete(cellKey);
+                          } else {
+                            next.add(cellKey);
+                          }
+                          return next;
+                        })
+                      }
                     />
                   )}
                 </div>
@@ -982,20 +1140,30 @@ export function ArtistPlannerApp() {
       </div>
 
       {isDriverDrawerOpen ? (
-        <div className="fixed inset-0 z-40 bg-background">
-          <div className="mx-auto flex h-dvh max-w-5xl flex-col px-4 py-4 sm:px-6 lg:px-8">
-            <div className="mb-4 flex items-center justify-between rounded-2xl border bg-card p-4 shadow-soft">
-              <div>
-                <p className="text-sm font-semibold">Options</p>
-                <p className="text-xs text-muted-foreground">Écran secondaire de réglages et de contrôle du planning.</p>
-              </div>
-              <Button variant="outline" className="h-10" onClick={() => setIsDriverDrawerOpen(false)}>
-                Fermer
-              </Button>
-            </div>
+        <div className="fixed inset-0 z-40">
+          <button
+            type="button"
+            aria-label="Fermer les options"
+            onClick={() => setIsDriverDrawerOpen(false)}
+            className="absolute inset-0 bg-background/45 backdrop-blur-sm"
+          />
 
-            <div className="grid min-h-0 flex-1 gap-5 lg:grid-cols-[420px_minmax(0,1fr)]">
-              <section className="min-h-0 overflow-auto">
+          <div className="absolute inset-y-0 right-0 flex items-center p-3 sm:p-5">
+            <div className="relative flex h-[90dvh] w-[92vw] min-w-0 flex-col overflow-hidden rounded-2xl border bg-background shadow-soft sm:w-[70vw]">
+              <div className="flex h-full min-h-0 flex-col p-4 sm:p-5">
+                <div className="mb-4 flex items-center justify-between rounded-2xl border bg-card p-4 shadow-soft">
+                  <div>
+                    <p className="text-sm font-semibold">Options</p>
+                    <p className="text-xs text-muted-foreground">Écran secondaire de réglages et de contrôle du planning.</p>
+                  </div>
+                  <Button variant="outline" className="h-10" onClick={() => setIsDriverDrawerOpen(false)}>
+                    Fermer
+                  </Button>
+                </div>
+
+                <div className="min-h-0 flex-1 overflow-auto">
+                  <div className="grid gap-5">
+              <section>
                 <Card>
                   <CardHeader className="border-b bg-muted/30">
                     <CardTitle className="text-base">Paramètres</CardTitle>
@@ -1034,7 +1202,7 @@ export function ArtistPlannerApp() {
                         />
                         {parsedArtists.length > 0 ? (
                           <p className="text-xs text-muted-foreground">
-                            {parsedArtists.length} artiste(s) saisi(s). La liste complète est affichée dans le panneau de droite.
+                            {parsedArtists.length} artiste(s) saisi(s). La liste complète est affichée plus bas.
                           </p>
                         ) : (
                           <p className="text-xs text-muted-foreground">Ajoute des artistes.</p>
@@ -1149,8 +1317,8 @@ export function ArtistPlannerApp() {
                 </Card>
               </section>
 
-              <section className="min-h-0 overflow-auto">
-                <Card className="h-full">
+              <section>
+                <Card>
                   <CardHeader className="border-b bg-muted/30">
                     <CardTitle className="text-base">Artistes saisis</CardTitle>
                   </CardHeader>
@@ -1164,7 +1332,7 @@ export function ArtistPlannerApp() {
                         <p className="mb-3 text-xs text-muted-foreground">
                           {parsedArtists.length} artiste(s)
                         </p>
-                        <div className="grid max-h-[calc(100dvh-16rem)] grid-cols-2 gap-3 overflow-auto rounded-xl border bg-muted/10 p-3 sm:grid-cols-3">
+                        <div className="grid grid-cols-2 gap-3 rounded-xl border bg-muted/10 p-3 sm:grid-cols-3">
                           {parsedArtists.map((artist, index) => (
                             <a
                               key={`${artist}-${index}`}
@@ -1206,6 +1374,10 @@ export function ArtistPlannerApp() {
                   </CardContent>
                 </Card>
               </section>
+
+                  </div>
+                </div>
+              </div>
             </div>
           </div>
         </div>
