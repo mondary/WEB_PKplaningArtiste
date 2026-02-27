@@ -3,7 +3,6 @@
 import { useEffect, useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { MOCK_SHOW_EVENTS } from "@/lib/mock-data";
 import { buildPlan, parseArtists, parseDepartments } from "@/lib/planner";
@@ -508,17 +507,6 @@ function AnnualArtistAgendaMatrix({
   );
 }
 
-function SectionHeader({ title, subtitle }: { title: string; subtitle?: string }) {
-  return (
-    <div className="mb-3 flex flex-wrap items-end justify-between gap-2">
-      <div>
-        <h2 className="text-base font-semibold">{title}</h2>
-        {subtitle ? <p className="mt-1 text-sm text-muted-foreground text-pretty">{subtitle}</p> : null}
-      </div>
-    </div>
-  );
-}
-
 function AvailableDatesListView({
   filteredArtistGroups,
   focusedEventId,
@@ -533,97 +521,84 @@ function AvailableDatesListView({
           Aucun résultat dans la liste avec les filtres d'affichage actifs.
         </div>
       ) : (
-        <div className="space-y-4">
+        <div className="space-y-5">
           {filteredArtistGroups.map((group) => {
             const selectedCount = group.events.filter((event) => group.selectedIds.has(event.id)).length;
             return (
-              <section key={group.artistName} className="rounded-xl border">
-                <div className="flex flex-col gap-2 border-b bg-muted/25 p-4 sm:flex-row sm:items-center sm:justify-between">
-                  <div className="flex min-w-0 items-center gap-3">
-                    <ArtistAvatar name={group.artistName} imageUrl={group.artistImageUrl} className="size-10" />
-                    <div className="min-w-0">
-                      <h3 className="truncate text-sm font-semibold">{group.artistName}</h3>
-                      <p className="mt-1 text-xs text-muted-foreground">
-                        {group.events.length} date(s) disponible(s) · {selectedCount} retenue(s)
-                      </p>
-                    </div>
-                  </div>
-                  <div className="flex flex-wrap gap-2">
-                    <Badge className="bg-secondary text-secondary-foreground tabular-nums">{group.events.length}</Badge>
-                    <Badge className="tabular-nums">{selectedCount}</Badge>
+              <section key={group.artistName} className="space-y-2 border-t pt-4 first:border-t-0 first:pt-0">
+                <div className="flex min-w-0 items-center gap-3">
+                  <ArtistAvatar name={group.artistName} imageUrl={group.artistImageUrl} className="size-10" />
+                  <div className="min-w-0">
+                    <h3 className="truncate text-sm font-semibold">{group.artistName}</h3>
+                    <p className="mt-1 text-xs text-muted-foreground">
+                      {group.events.length} date(s) disponible(s) · {selectedCount} retenue(s)
+                    </p>
                   </div>
                 </div>
-                <div className="p-3">
-                  <div className="space-y-2">
-                    {group.events.map((event) => {
-                      const selected = group.selectedIds.has(event.id);
-                      return (
-                        <div
-                          id={eventAnchorId(event.id)}
-                          key={event.id}
-                          tabIndex={-1}
-                          className={cn(
-                            "grid gap-2 rounded-lg border p-3 sm:grid-cols-[110px_minmax(0,1fr)_auto] sm:items-center",
-                            selected ? "border-primary/40 bg-accent/25" : "bg-card",
-                            focusedEventId === event.id && "ring-2 ring-ring ring-offset-2",
-                          )}
-                        >
-                          <div className="rounded-md border bg-card px-2 py-2 text-center">
-                            <p className="text-xs font-medium capitalize">{shortDateFormatter.format(new Date(event.startsAt))}</p>
-                            <p className="mt-1 text-[11px] text-muted-foreground">{dateFormatter.format(new Date(event.startsAt)).split(",")[0]}</p>
-                          </div>
-                          <div className="min-w-0">
-                            <div className="mb-2 flex items-center gap-2">
-                              <ArtistAvatar
-                                name={group.artistName}
-                                imageUrl={event.showImageUrl ?? group.artistImageUrl}
-                                className="size-7 rounded-full"
-                              />
-                              <a
-                                href={event.ticketUrl}
-                                target="_blank"
-                                rel="noreferrer"
-                                className="truncate text-xs font-medium text-muted-foreground underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                                title={`Ouvrir le spectacle: ${group.artistName}`}
-                              >
-                                {group.artistName}
-                              </a>
-                            </div>
-                            <a
-                              href={event.ticketUrl}
-                              target="_blank"
-                              rel="noreferrer"
-                              className="block truncate text-sm font-medium underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                              title={`Ouvrir la page du spectacle: ${event.venue}`}
-                            >
-                              {event.venue}
-                            </a>
-                            <p className="mt-1 text-sm text-muted-foreground text-pretty">
-                              {event.city} ({event.department}) · {dateFormatter.format(new Date(event.startsAt))}
-                            </p>
-                          </div>
-                          <div className="flex flex-col gap-2 sm:min-w-36">
-                            <Badge className="justify-center bg-secondary text-secondary-foreground tabular-nums">
-                              {euroFormatter.format(event.priceEur)}
-                            </Badge>
-                            {selected ? (
-                              <Badge className="justify-center">Retenu</Badge>
-                            ) : (
-                              <Badge className="justify-center bg-card text-muted-foreground">Disponible</Badge>
-                            )}
-                            <a
-                              href={event.ticketUrl}
-                              target="_blank"
-                              rel="noreferrer"
-                              className="inline-flex h-9 items-center justify-center rounded-lg border bg-card px-3 text-sm font-medium hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                            >
-                              Ouvrir
-                            </a>
-                          </div>
+                <div className="space-y-2">
+                  {group.events.map((event) => {
+                    const selected = group.selectedIds.has(event.id);
+                    return (
+                      <div
+                        id={eventAnchorId(event.id)}
+                        key={event.id}
+                        tabIndex={-1}
+                        className={cn(
+                          "grid gap-2 rounded-lg border p-3 sm:grid-cols-[110px_minmax(0,1fr)_auto] sm:items-center",
+                          selected ? "border-primary/40 bg-accent/20" : "bg-card/70",
+                          focusedEventId === event.id && "ring-2 ring-ring ring-offset-2",
+                        )}
+                      >
+                        <div className="rounded-md bg-muted/50 px-2 py-2 text-center">
+                          <p className="text-xs font-medium capitalize">{shortDateFormatter.format(new Date(event.startsAt))}</p>
+                          <p className="mt-1 text-[11px] text-muted-foreground">{dateFormatter.format(new Date(event.startsAt)).split(",")[0]}</p>
                         </div>
-                      );
-                    })}
-                  </div>
+                        <div className="min-w-0">
+                          <div className="mb-2 flex items-center gap-2">
+                            <ArtistAvatar
+                              name={group.artistName}
+                              imageUrl={event.showImageUrl ?? group.artistImageUrl}
+                              className="size-7 rounded-full"
+                            />
+                            <a
+                              href={event.ticketUrl}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="truncate text-xs font-medium text-muted-foreground underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                              title={`Ouvrir le spectacle: ${group.artistName}`}
+                            >
+                              {group.artistName}
+                            </a>
+                          </div>
+                          <a
+                            href={event.ticketUrl}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="block truncate text-sm font-medium underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                            title={`Ouvrir la page du spectacle: ${event.venue}`}
+                          >
+                            {event.venue}
+                          </a>
+                          <p className="mt-1 text-sm text-muted-foreground text-pretty">
+                            {event.city} ({event.department}) · {dateFormatter.format(new Date(event.startsAt))}
+                          </p>
+                        </div>
+                        <div className="flex items-center gap-2 sm:min-w-36 sm:justify-end">
+                          <Badge className="bg-secondary text-secondary-foreground tabular-nums">
+                            {euroFormatter.format(event.priceEur)}
+                          </Badge>
+                          <a
+                            href={event.ticketUrl}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="inline-flex h-9 items-center justify-center rounded-lg border bg-card px-3 text-sm font-medium hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                          >
+                            Ouvrir
+                          </a>
+                        </div>
+                      </div>
+                    );
+                  })}
                 </div>
               </section>
             );
@@ -933,210 +908,194 @@ export function ArtistPlannerApp() {
 
   return (
     <main className="min-h-dvh bg-background">
-      <div className="mx-auto max-w-7xl px-4 py-4 sm:px-6 lg:px-8">
-        <div className="mb-4 rounded-2xl border bg-card p-4 shadow-soft sm:p-5">
-          <h1 className="mb-4 text-2xl font-semibold leading-tight text-balance sm:text-3xl">
+      <div className="mx-auto w-[90%] py-4 sm:py-6">
+        <header className="mb-5 space-y-4">
+          <h1 className="text-2xl font-semibold leading-tight text-balance sm:text-3xl">
             Planificateur de sorties humour par départements
           </h1>
-          <div className="grid min-w-0 gap-2 sm:grid-cols-2 lg:grid-cols-3">
-              <div className="rounded-lg border bg-muted/30 p-3">
-                <p className="text-xs text-muted-foreground">Artistes (tournée / total)</p>
-                <p className="mt-1 text-xl font-semibold tabular-nums">
-                  {artistsFoundCount} / {parsedArtists.length}
-                </p>
-              </div>
-              <div className="rounded-lg border bg-muted/30 p-3">
-                <p className="text-xs text-muted-foreground">Dates (dispo / retenues)</p>
-                <p className="mt-1 text-xl font-semibold tabular-nums">
-                  {plan.allMatches.length} / {plan.selectedEvents.length}
-                </p>
-              </div>
-              <div className="rounded-lg border bg-muted/30 p-3">
-                <p className="text-xs text-muted-foreground">Prix max / place</p>
-                <p className="mt-1 text-xl font-semibold tabular-nums">{budgetMax > 0 ? euroFormatter.format(budgetMax) : "Illimité"}</p>
-              </div>
-              <div className="rounded-lg border bg-muted/30 p-3">
-                <p className="text-xs text-muted-foreground">Coût total retenu</p>
-                <p className="mt-1 text-xl font-semibold tabular-nums">{euroFormatter.format(plan.totalCost)}</p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setIsDriverDrawerOpen(true)}
-                className="rounded-lg border border-primary bg-primary p-3 text-left text-primary-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:col-span-2 lg:col-span-1"
-              >
-                <p className="text-xl font-semibold">Options</p>
-              </button>
+          <div className="grid min-w-0 gap-2 sm:grid-cols-2 lg:grid-cols-5">
+            <div className="rounded-lg border bg-card p-3">
+              <p className="text-xs text-muted-foreground">Artistes (tournée / total)</p>
+              <p className="mt-1 text-xl font-semibold tabular-nums">
+                {artistsFoundCount} / {parsedArtists.length}
+              </p>
+            </div>
+            <div className="rounded-lg border bg-card p-3">
+              <p className="text-xs text-muted-foreground">Dates (dispo / retenues)</p>
+              <p className="mt-1 text-xl font-semibold tabular-nums">
+                {plan.allMatches.length} / {plan.selectedEvents.length}
+              </p>
+            </div>
+            <div className="rounded-lg border bg-card p-3">
+              <p className="text-xs text-muted-foreground">Prix max / place</p>
+              <p className="mt-1 text-xl font-semibold tabular-nums">{budgetMax > 0 ? euroFormatter.format(budgetMax) : "Illimité"}</p>
+            </div>
+            <div className="rounded-lg border bg-card p-3">
+              <p className="text-xs text-muted-foreground">Coût total retenu</p>
+              <p className="mt-1 text-xl font-semibold tabular-nums">{euroFormatter.format(plan.totalCost)}</p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setIsDriverDrawerOpen(true)}
+              className="rounded-lg border border-primary bg-primary p-3 text-left text-primary-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <p className="text-xl font-semibold">Options</p>
+            </button>
           </div>
-        </div>
+        </header>
 
-        <Card className="overflow-hidden">
-          <CardHeader className="border-b bg-muted/20">
-            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-              <div>
-                <CardTitle className="text-base">
-                  {mainSurfaceView === "agenda" ? `Agenda annuel ${anchorYear}` : "Dates disponibles (liste)"}
-                </CardTitle>
+        <section className="space-y-4">
+          <div className="flex flex-col gap-3 border-b pb-3 sm:flex-row sm:items-center sm:justify-between">
+            <h2 className="text-base font-semibold">
+              {mainSurfaceView === "agenda" ? `Agenda annuel ${anchorYear}` : "Dates disponibles (liste)"}
+            </h2>
+            <div className="flex flex-wrap items-center gap-2">
+              <div role="group" aria-label="Vue principale" className="inline-flex rounded-full border bg-card p-1">
+                <button
+                  type="button"
+                  aria-pressed={mainSurfaceView === "list"}
+                  onClick={() => setMainSurfaceView("list")}
+                  className={cn(
+                    "rounded-full px-3 py-1.5 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                    mainSurfaceView === "list" ? "bg-foreground text-background" : "text-muted-foreground",
+                  )}
+                >
+                  LISTE
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={mainSurfaceView === "agenda"}
+                  onClick={() => setMainSurfaceView("agenda")}
+                  className={cn(
+                    "rounded-full px-3 py-1.5 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                    mainSurfaceView === "agenda" ? "bg-foreground text-background" : "text-muted-foreground",
+                  )}
+                >
+                  AGENDA
+                </button>
               </div>
-              <div className="flex flex-wrap items-center gap-2">
-                <div role="group" aria-label="Vue principale" className="inline-flex rounded-full border bg-card p-1">
-                  <button
-                    type="button"
-                    aria-pressed={mainSurfaceView === "list"}
-                    onClick={() => setMainSurfaceView("list")}
-                    className={cn(
-                      "rounded-full px-3 py-1.5 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                      mainSurfaceView === "list" ? "bg-foreground text-background" : "text-muted-foreground",
-                    )}
-                  >
-                    LISTE
-                  </button>
-                  <button
-                    type="button"
-                    aria-pressed={mainSurfaceView === "agenda"}
-                    onClick={() => setMainSurfaceView("agenda")}
-                    className={cn(
-                      "rounded-full px-3 py-1.5 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                      mainSurfaceView === "agenda" ? "bg-foreground text-background" : "text-muted-foreground",
-                    )}
-                  >
-                    AGENDA
-                  </button>
-                </div>
-                <div
-                  role="group"
-                  aria-label="Affichage des humoristes"
-                  className="inline-flex rounded-full border bg-card p-1"
+
+              <div role="group" aria-label="Affichage des humoristes" className="inline-flex rounded-full border bg-card p-1">
+                <button
+                  type="button"
+                  aria-pressed={!showArtistsWithoutDatesInAgenda}
+                  onClick={() => setShowArtistsWithoutDatesInAgenda(false)}
+                  className={cn(
+                    "inline-flex items-center gap-2 rounded-full px-3 py-1.5 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                    !showArtistsWithoutDatesInAgenda ? "bg-foreground text-background" : "text-muted-foreground",
+                  )}
+                  title="Afficher uniquement les humoristes avec des dates"
                 >
-                  <button
-                    type="button"
-                    aria-pressed={!showArtistsWithoutDatesInAgenda}
-                    onClick={() => setShowArtistsWithoutDatesInAgenda(false)}
-                    className={cn(
-                      "inline-flex items-center gap-2 rounded-full px-3 py-1.5 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                      !showArtistsWithoutDatesInAgenda ? "bg-foreground text-background" : "text-muted-foreground",
-                    )}
-                    title="Afficher uniquement les humoristes avec des dates"
-                  >
-                    <svg className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
-                      <rect x="3" y="5" width="18" height="16" rx="2" />
-                      <path d="M16 3v4M8 3v4M3 10h18" />
-                    </svg>
-                    <span>Avec date</span>
-                  </button>
-                  <button
-                    type="button"
-                    aria-pressed={showArtistsWithoutDatesInAgenda}
-                    onClick={() => setShowArtistsWithoutDatesInAgenda(true)}
-                    className={cn(
-                      "inline-flex items-center gap-2 rounded-full px-3 py-1.5 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                      showArtistsWithoutDatesInAgenda ? "bg-accent text-accent-foreground" : "text-muted-foreground",
-                    )}
-                    title="Inclure aussi les humoristes sans date"
-                  >
-                    <svg className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
-                      <path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" />
-                      <circle cx="8.5" cy="7" r="4" />
-                      <path d="M20 8v6M17 11h6" />
-                    </svg>
-                    <span>Avec + sans</span>
-                  </button>
-                </div>
-                <div
-                  role="group"
-                  aria-label="Filtrage des dates"
-                  className="inline-flex rounded-full border bg-card p-1"
+                  <svg className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+                    <rect x="3" y="5" width="18" height="16" rx="2" />
+                    <path d="M16 3v4M8 3v4M3 10h18" />
+                  </svg>
+                  <span>Avec date</span>
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={showArtistsWithoutDatesInAgenda}
+                  onClick={() => setShowArtistsWithoutDatesInAgenda(true)}
+                  className={cn(
+                    "inline-flex items-center gap-2 rounded-full px-3 py-1.5 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                    showArtistsWithoutDatesInAgenda ? "bg-accent text-accent-foreground" : "text-muted-foreground",
+                  )}
+                  title="Inclure aussi les humoristes sans date"
                 >
-                  <button
-                    type="button"
-                    aria-pressed={!showOnlySelectedDates}
-                    onClick={() => {
-                      setActiveArtistFilter(null);
-                      setShowOnlySelectedDates(false);
-                    }}
-                    className={cn(
-                      "rounded-full px-3 py-1.5 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                      !showOnlySelectedDates ? "bg-foreground text-background" : "text-muted-foreground",
-                    )}
-                  >
-                    Tous les artistes
-                  </button>
-                  <button
-                    type="button"
-                    aria-pressed={showOnlySelectedDates}
-                    onClick={() => {
-                      setActiveArtistFilter(null);
-                      setShowOnlySelectedDates(true);
-                    }}
-                    className={cn(
-                      "rounded-full px-3 py-1.5 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                      showOnlySelectedDates ? "bg-accent text-accent-foreground" : "text-muted-foreground",
-                    )}
-                  >
-                    Retenues seulement
-                  </button>
-                </div>
+                  <svg className="size-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+                    <path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" />
+                    <circle cx="8.5" cy="7" r="4" />
+                    <path d="M20 8v6M17 11h6" />
+                  </svg>
+                  <span>Avec + sans</span>
+                </button>
+              </div>
+
+              <div role="group" aria-label="Filtrage des dates" className="inline-flex rounded-full border bg-card p-1">
+                <button
+                  type="button"
+                  aria-pressed={!showOnlySelectedDates}
+                  onClick={() => {
+                    setActiveArtistFilter(null);
+                    setShowOnlySelectedDates(false);
+                  }}
+                  className={cn(
+                    "rounded-full px-3 py-1.5 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                    !showOnlySelectedDates ? "bg-foreground text-background" : "text-muted-foreground",
+                  )}
+                >
+                  Tous les artistes
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={showOnlySelectedDates}
+                  onClick={() => {
+                    setActiveArtistFilter(null);
+                    setShowOnlySelectedDates(true);
+                  }}
+                  className={cn(
+                    "rounded-full px-3 py-1.5 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                    showOnlySelectedDates ? "bg-accent text-accent-foreground" : "text-muted-foreground",
+                  )}
+                >
+                  Retenues seulement
+                </button>
               </div>
             </div>
-          </CardHeader>
-          <CardContent className="p-4 sm:p-5">
-            {mainSurfaceView === "agenda" ? (
-              <>
-                <div className="grid gap-3 lg:grid-cols-12">
-                  {yearMonths.map((month) => (
-                    <div key={`mini-${month.year}-${month.monthIndex}`} className="lg:col-span-1">
-                      <MiniCalendarMonth
-                        year={month.year}
-                        monthIndex={month.monthIndex}
-                        matchCountByDay={matchCountByDay}
-                        selectedCountByDay={selectedCountByDay}
-                        isActive={activeAgendaMonthKey === `${month.year}-${month.monthIndex}`}
-                        onClick={() =>
-                          setActiveAgendaMonthKey((current) =>
-                            current === `${month.year}-${month.monthIndex}` ? null : `${month.year}-${month.monthIndex}`,
-                          )
-                        }
-                      />
-                    </div>
-                  ))}
-                </div>
+          </div>
 
-                <div className="mt-4 h-[calc(100dvh-23rem)] min-h-[320px] overflow-auto rounded-xl border bg-muted/10 p-2">
-                  {surfaceArtistGroups.length === 0 ? (
-                    <div className="flex h-full items-center justify-center rounded-lg border border-dashed bg-card text-sm text-muted-foreground">
-                      Aucun humoriste à afficher dans l’agenda avec ce réglage.
-                    </div>
-                  ) : (
-                    <AnnualArtistAgendaMatrix
-                      artistGroups={surfaceArtistGroups}
-                      anchorYear={anchorYear}
-                      onJumpToEvent={jumpToEvent}
-                      activeArtistKey={activeArtistFilter}
-                      selectedArtistMonthCellKeys={selectedArtistMonthCellKeys}
-                      onToggleArtistMonthCell={(cellKey) =>
-                        setSelectedArtistMonthCellKeys((current) => {
-                          const next = new Set(current);
-                          if (next.has(cellKey)) {
-                            next.delete(cellKey);
-                          } else {
-                            next.add(cellKey);
-                          }
-                          return next;
-                        })
-                      }
-                    />
-                  )}
-                </div>
-              </>
-            ) : (
-              <div className="h-[calc(100dvh-15rem)] min-h-[420px] overflow-auto rounded-xl border bg-muted/10 p-3">
-                <AvailableDatesListView
-                  filteredArtistGroups={surfaceArtistGroups}
-                  focusedEventId={focusedEventId}
-                />
+          {mainSurfaceView === "agenda" ? (
+            <div className="space-y-4">
+              <div className="grid gap-2 sm:grid-cols-4 lg:grid-cols-6 xl:grid-cols-12">
+                {yearMonths.map((month) => (
+                  <MiniCalendarMonth
+                    key={`mini-${month.year}-${month.monthIndex}`}
+                    year={month.year}
+                    monthIndex={month.monthIndex}
+                    matchCountByDay={matchCountByDay}
+                    selectedCountByDay={selectedCountByDay}
+                    isActive={activeAgendaMonthKey === `${month.year}-${month.monthIndex}`}
+                    onClick={() =>
+                      setActiveAgendaMonthKey((current) =>
+                        current === `${month.year}-${month.monthIndex}` ? null : `${month.year}-${month.monthIndex}`,
+                      )
+                    }
+                  />
+                ))}
               </div>
-            )}
-          </CardContent>
-        </Card>
+
+              {surfaceArtistGroups.length === 0 ? (
+                <div className="rounded-lg border border-dashed p-10 text-center text-sm text-muted-foreground">
+                  Aucun humoriste à afficher dans l’agenda avec ce réglage.
+                </div>
+              ) : (
+                <AnnualArtistAgendaMatrix
+                  artistGroups={surfaceArtistGroups}
+                  anchorYear={anchorYear}
+                  onJumpToEvent={jumpToEvent}
+                  activeArtistKey={activeArtistFilter}
+                  selectedArtistMonthCellKeys={selectedArtistMonthCellKeys}
+                  onToggleArtistMonthCell={(cellKey) =>
+                    setSelectedArtistMonthCellKeys((current) => {
+                      const next = new Set(current);
+                      if (next.has(cellKey)) {
+                        next.delete(cellKey);
+                      } else {
+                        next.add(cellKey);
+                      }
+                      return next;
+                    })
+                  }
+                />
+              )}
+            </div>
+          ) : (
+            <AvailableDatesListView
+              filteredArtistGroups={surfaceArtistGroups}
+              focusedEventId={focusedEventId}
+            />
+          )}
+        </section>
       </div>
 
       {isDriverDrawerOpen ? (
@@ -1145,238 +1104,209 @@ export function ArtistPlannerApp() {
             type="button"
             aria-label="Fermer les options"
             onClick={() => setIsDriverDrawerOpen(false)}
-            className="absolute inset-0 bg-background/45 backdrop-blur-sm"
+            className="absolute inset-0 bg-background/35 backdrop-blur-sm"
           />
 
           <div className="absolute inset-y-0 right-0 flex items-center p-3 sm:p-5">
             <div className="relative flex h-[90dvh] w-[92vw] min-w-0 flex-col overflow-hidden rounded-2xl border bg-background shadow-soft sm:w-[70vw]">
-              <div className="flex h-full min-h-0 flex-col p-4 sm:p-5">
-                <div className="mb-4 flex items-center justify-between rounded-2xl border bg-card p-4 shadow-soft">
-                  <div>
-                    <p className="text-sm font-semibold">Options</p>
-                    <p className="text-xs text-muted-foreground">Écran secondaire de réglages et de contrôle du planning.</p>
+              <div className="flex items-center justify-between border-b px-4 py-3 sm:px-6">
+                <p className="text-sm font-semibold">Options</p>
+                <Button variant="outline" className="h-9" onClick={() => setIsDriverDrawerOpen(false)}>
+                  Fermer
+                </Button>
+              </div>
+
+              <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4 sm:px-6">
+                <form className="space-y-5 border-b pb-6" onSubmit={handleGenerate}>
+                  <div className="space-y-2">
+                    <label className="text-sm font-medium" htmlFor="departments">Départements</label>
+                    <Input
+                      id="departments"
+                      value={departmentsInput}
+                      onChange={(e) => setDepartmentsInput(e.target.value)}
+                      placeholder="75, 92"
+                    />
+                    <div className="flex flex-wrap gap-2">
+                      {parsedDepartments.length > 0 ? (
+                        parsedDepartments.map((dept) => (
+                          <Badge key={dept} className="bg-secondary text-secondary-foreground font-mono">
+                            {dept}
+                          </Badge>
+                        ))
+                      ) : (
+                        <p className="text-xs text-muted-foreground">Aucun code saisi.</p>
+                      )}
+                    </div>
                   </div>
-                  <Button variant="outline" className="h-10" onClick={() => setIsDriverDrawerOpen(false)}>
-                    Fermer
-                  </Button>
-                </div>
 
-                <div className="min-h-0 flex-1 overflow-auto">
-                  <div className="grid gap-5">
-              <section>
-                <Card>
-                  <CardHeader className="border-b bg-muted/30">
-                    <CardTitle className="text-base">Paramètres</CardTitle>
-                  </CardHeader>
-                  <CardContent className="p-4">
-                    <form className="space-y-5" onSubmit={handleGenerate}>
-                      <div className="space-y-2">
-                        <label className="text-sm font-medium" htmlFor="departments">Départements</label>
-                        <Input
-                          id="departments"
-                          value={departmentsInput}
-                          onChange={(e) => setDepartmentsInput(e.target.value)}
-                          placeholder="75, 92"
-                        />
-                        <div className="flex flex-wrap gap-2">
-                          {parsedDepartments.length > 0 ? (
-                            parsedDepartments.map((dept) => (
-                              <Badge key={dept} className="bg-secondary text-secondary-foreground font-mono">
-                                {dept}
-                              </Badge>
-                            ))
-                          ) : (
-                            <p className="text-xs text-muted-foreground">Aucun code saisi.</p>
-                          )}
-                        </div>
-                      </div>
-
-                      <div className="space-y-2">
-                        <label className="text-sm font-medium" htmlFor="artists">Artistes / comiques</label>
-                        <textarea
-                          id="artists"
-                          value={artistsInput}
-                          onChange={(e) => setArtistsInput(e.target.value)}
-                          className="min-h-28 w-full rounded-lg border bg-card px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                          placeholder="Un nom par ligne"
-                        />
-                        {parsedArtists.length > 0 ? (
-                          <p className="text-xs text-muted-foreground">
-                            {parsedArtists.length} artiste(s) saisi(s). La liste complète est affichée plus bas.
-                          </p>
-                        ) : (
-                          <p className="text-xs text-muted-foreground">Ajoute des artistes.</p>
-                        )}
-                      </div>
-
-                      <fieldset className="space-y-2">
-                        <legend className="text-sm font-medium">Années</legend>
-                        <div className="grid grid-cols-2 gap-2">
-                          {yearChoices.map((year) => {
-                            const active = selectedYears.includes(year);
-                            return (
-                              <button
-                                key={year}
-                                type="button"
-                                aria-pressed={active}
-                                onClick={() => toggleYear(year)}
-                                className={cn(
-                                  "rounded-lg border px-3 py-2 text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                                  active ? "border-primary bg-accent text-accent-foreground" : "bg-card text-muted-foreground",
-                                )}
-                              >
-                                {year}
-                              </button>
-                            );
-                          })}
-                        </div>
-                      </fieldset>
-
-                      <div className="space-y-2">
-                        <label className="text-sm font-medium" htmlFor="budget-max">Prix max / place (€)</label>
-                        <Input
-                          id="budget-max"
-                          min={0}
-                          step={1}
-                          type="number"
-                          value={budgetMax}
-                          onChange={(e) => setBudgetMax(Math.max(0, Number(e.target.value) || 0))}
-                        />
-                      </div>
-
-                      <fieldset className="space-y-2">
-                        <legend className="text-sm font-medium">Jours autorisés</legend>
-                        <div className="grid grid-cols-4 gap-2">
-                          {WEEKDAY_OPTIONS.map((day) => {
-                            const active = allowedWeekdays.includes(day.id);
-                            return (
-                              <button
-                                key={day.id}
-                                type="button"
-                                aria-pressed={active}
-                                onClick={() => toggleWeekday(day.id)}
-                                className={cn(
-                                  "rounded-lg border px-2 py-2 text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                                  active ? "border-primary bg-accent text-accent-foreground" : "bg-card text-muted-foreground",
-                                )}
-                              >
-                                {day.label}
-                              </button>
-                            );
-                          })}
-                        </div>
-                      </fieldset>
-
-                      <Button className="h-11 w-full" type="submit" disabled={isFetchingWeb}>
-                        {isFetchingWeb ? "Collecte web..." : "Générer / recalculer"}
-                      </Button>
-
-                      <div className="space-y-2">
-                        <div className="flex items-center justify-between gap-2">
-                          <label className="text-sm font-medium" htmlFor="ticketmaster-api-key">API Key Ticketmaster</label>
-                          <a
-                            className="text-xs text-muted-foreground underline underline-offset-2 hover:text-foreground"
-                            href="https://developer.ticketmaster.com/products-and-docs/apis/getting-started/"
-                            target="_blank"
-                            rel="noreferrer"
-                          >
-                            Obtenir une clé
-                          </a>
-                        </div>
-                        <Input
-                          id="ticketmaster-api-key"
-                          type="password"
-                          value={ticketmasterApiKey}
-                          onChange={(e) => setTicketmasterApiKey(e.target.value)}
-                          placeholder="Consumer Key Ticketmaster"
-                        />
-                        <p className="text-xs text-muted-foreground text-pretty">
-                          Lien portail développeur:{" "}
-                          <a
-                            className="underline underline-offset-2 hover:text-foreground"
-                            href="https://developer-acct.ticketmaster.com/"
-                            target="_blank"
-                            rel="noreferrer"
-                          >
-                            developer-acct.ticketmaster.com
-                          </a>
-                        </p>
-                      </div>
-
-                      <div className="rounded-lg border bg-muted/20 p-3">
-                        <p className="text-xs text-muted-foreground">
-                          Source web MVP: Ticketmaster (France). L'app utilise la clé saisie ci-dessus (ou la variable serveur <code>TICKETMASTER_API_KEY</code> si vide).
-                        </p>
-                        <p className="mt-1 text-xs text-muted-foreground">Le prix max est appliqué par billet (par place), pas en budget total.</p>
-                        {importMessage ? (
-                          <p className="mt-2 text-sm text-muted-foreground text-pretty">{importMessage}</p>
-                        ) : null}
-                      </div>
-                    </form>
-                  </CardContent>
-                </Card>
-              </section>
-
-              <section>
-                <Card>
-                  <CardHeader className="border-b bg-muted/30">
-                    <CardTitle className="text-base">Artistes saisis</CardTitle>
-                  </CardHeader>
-                  <CardContent className="p-4">
-                    {parsedArtists.length === 0 ? (
-                      <div className="rounded-xl border border-dashed p-6 text-center text-sm text-muted-foreground">
-                        Ajoute des artistes dans le champ de gauche pour voir les tuiles ici.
-                      </div>
+                  <div className="space-y-2">
+                    <label className="text-sm font-medium" htmlFor="artists">Artistes / comiques</label>
+                    <textarea
+                      id="artists"
+                      value={artistsInput}
+                      onChange={(e) => setArtistsInput(e.target.value)}
+                      className="min-h-28 w-full rounded-lg border bg-card px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      placeholder="Un nom par ligne"
+                    />
+                    {parsedArtists.length > 0 ? (
+                      <p className="text-xs text-muted-foreground">
+                        {parsedArtists.length} artiste(s) saisi(s). La liste complète est affichée plus bas.
+                      </p>
                     ) : (
-                      <>
-                        <p className="mb-3 text-xs text-muted-foreground">
-                          {parsedArtists.length} artiste(s)
-                        </p>
-                        <div className="grid grid-cols-2 gap-3 rounded-xl border bg-muted/10 p-3 sm:grid-cols-3">
-                          {parsedArtists.map((artist, index) => (
-                            <a
-                              key={`${artist}-${index}`}
-                              href={artistPageUrlByInput.get(artist) ?? "#"}
-                              target={artistPageUrlByInput.get(artist) ? "_blank" : undefined}
-                              rel={artistPageUrlByInput.get(artist) ? "noreferrer" : undefined}
-                              aria-disabled={!artistPageUrlByInput.get(artist)}
-                              className={cn(
-                                "rounded-lg border bg-card p-2 shadow-sm transition-colors",
-                                artistPageUrlByInput.get(artist)
-                                  ? "cursor-pointer hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                                  : "cursor-default opacity-80",
-                              )}
-                              title={
-                                artistPageUrlByInput.get(artist)
-                                  ? `Ouvrir la page de ${artist}`
-                                  : `${artist} (aucune page trouvée)`
-                              }
-                              onClick={(e) => {
-                                if (!artistPageUrlByInput.get(artist)) e.preventDefault();
-                              }}
-                            >
-                              <div className="rounded-sm border bg-background p-1">
-                                <ArtistAvatar
-                                  name={artist}
-                                  imageUrl={artistImageByInput.get(artist)}
-                                  className="aspect-[4/5] w-full rounded-[2px] border-0 bg-muted/30"
-                                  initialsClassName="text-base"
-                                />
-                                <p className="mt-2 min-h-10 px-1 text-center text-xs font-medium leading-tight text-pretty">
-                                  {artist}
-                                </p>
-                              </div>
-                            </a>
-                          ))}
-                        </div>
-                      </>
+                      <p className="text-xs text-muted-foreground">Ajoute des artistes.</p>
                     )}
-                  </CardContent>
-                </Card>
-              </section>
-
                   </div>
-                </div>
+
+                  <fieldset className="space-y-2">
+                    <legend className="text-sm font-medium">Années</legend>
+                    <div className="grid grid-cols-2 gap-2">
+                      {yearChoices.map((year) => {
+                        const active = selectedYears.includes(year);
+                        return (
+                          <button
+                            key={year}
+                            type="button"
+                            aria-pressed={active}
+                            onClick={() => toggleYear(year)}
+                            className={cn(
+                              "rounded-lg border px-3 py-2 text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                              active ? "border-primary bg-accent text-accent-foreground" : "bg-card text-muted-foreground",
+                            )}
+                          >
+                            {year}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </fieldset>
+
+                  <div className="space-y-2">
+                    <label className="text-sm font-medium" htmlFor="budget-max">Prix max / place (€)</label>
+                    <Input
+                      id="budget-max"
+                      min={0}
+                      step={1}
+                      type="number"
+                      value={budgetMax}
+                      onChange={(e) => setBudgetMax(Math.max(0, Number(e.target.value) || 0))}
+                    />
+                  </div>
+
+                  <fieldset className="space-y-2">
+                    <legend className="text-sm font-medium">Jours autorisés</legend>
+                    <div className="grid grid-cols-4 gap-2">
+                      {WEEKDAY_OPTIONS.map((day) => {
+                        const active = allowedWeekdays.includes(day.id);
+                        return (
+                          <button
+                            key={day.id}
+                            type="button"
+                            aria-pressed={active}
+                            onClick={() => toggleWeekday(day.id)}
+                            className={cn(
+                              "rounded-lg border px-2 py-2 text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                              active ? "border-primary bg-accent text-accent-foreground" : "bg-card text-muted-foreground",
+                            )}
+                          >
+                            {day.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </fieldset>
+
+                  <Button className="h-11 w-full" type="submit" disabled={isFetchingWeb}>
+                    {isFetchingWeb ? "Collecte web..." : "Générer / recalculer"}
+                  </Button>
+
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <label className="text-sm font-medium" htmlFor="ticketmaster-api-key">API Key Ticketmaster</label>
+                      <a
+                        className="text-xs text-muted-foreground underline underline-offset-2 hover:text-foreground"
+                        href="https://developer.ticketmaster.com/products-and-docs/apis/getting-started/"
+                        target="_blank"
+                        rel="noreferrer"
+                      >
+                        Obtenir une clé
+                      </a>
+                    </div>
+                    <Input
+                      id="ticketmaster-api-key"
+                      type="password"
+                      value={ticketmasterApiKey}
+                      onChange={(e) => setTicketmasterApiKey(e.target.value)}
+                      placeholder="Consumer Key Ticketmaster"
+                    />
+                    <p className="text-xs text-muted-foreground text-pretty">
+                      Lien portail développeur:{" "}
+                      <a
+                        className="underline underline-offset-2 hover:text-foreground"
+                        href="https://developer-acct.ticketmaster.com/"
+                        target="_blank"
+                        rel="noreferrer"
+                      >
+                        developer-acct.ticketmaster.com
+                      </a>
+                    </p>
+                    <p className="text-xs text-muted-foreground text-pretty">
+                      Source web MVP: Ticketmaster (France). L'app utilise la clé saisie ci-dessus (ou la variable serveur{" "}
+                      <code>TICKETMASTER_API_KEY</code> si vide).
+                    </p>
+                    <p className="text-xs text-muted-foreground">Le prix max est appliqué par billet (par place), pas en budget total.</p>
+                    {importMessage ? (
+                      <p className="text-sm text-muted-foreground text-pretty">{importMessage}</p>
+                    ) : null}
+                  </div>
+                </form>
+
+                <section className="pt-6">
+                  <h3 className="text-base font-semibold">Artistes saisis</h3>
+                  {parsedArtists.length === 0 ? (
+                    <div className="mt-3 rounded-xl border border-dashed p-6 text-center text-sm text-muted-foreground">
+                      Ajoute des artistes dans le champ ci-dessus pour voir les tuiles ici.
+                    </div>
+                  ) : (
+                    <>
+                      <p className="mt-2 text-xs text-muted-foreground">{parsedArtists.length} artiste(s)</p>
+                      <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-3">
+                        {parsedArtists.map((artist, index) => (
+                          <a
+                            key={`${artist}-${index}`}
+                            href={artistPageUrlByInput.get(artist) ?? "#"}
+                            target={artistPageUrlByInput.get(artist) ? "_blank" : undefined}
+                            rel={artistPageUrlByInput.get(artist) ? "noreferrer" : undefined}
+                            aria-disabled={!artistPageUrlByInput.get(artist)}
+                            className={cn(
+                              "rounded-lg border bg-card p-2 transition-colors",
+                              artistPageUrlByInput.get(artist)
+                                ? "cursor-pointer hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                                : "cursor-default opacity-80",
+                            )}
+                            title={
+                              artistPageUrlByInput.get(artist)
+                                ? `Ouvrir la page de ${artist}`
+                                : `${artist} (aucune page trouvée)`
+                            }
+                            onClick={(e) => {
+                              if (!artistPageUrlByInput.get(artist)) e.preventDefault();
+                            }}
+                          >
+                            <ArtistAvatar
+                              name={artist}
+                              imageUrl={artistImageByInput.get(artist)}
+                              className="aspect-[4/5] w-full rounded-md border-0 bg-muted/30"
+                              initialsClassName="text-base"
+                            />
+                            <p className="mt-2 min-h-10 px-1 text-center text-xs font-medium leading-tight text-pretty">
+                              {artist}
+                            </p>
+                          </a>
+                        ))}
+                      </div>
+                    </>
+                  )}
+                </section>
               </div>
             </div>
           </div>
