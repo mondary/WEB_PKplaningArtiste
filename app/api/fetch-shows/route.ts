@@ -33,7 +33,7 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "Aucun artiste fourni." }, { status: 400 });
     }
 
-    const events = await fetchShowsFromTicketmaster({
+    const result = await fetchShowsFromTicketmaster({
       artistNames,
       departments,
       years,
@@ -42,8 +42,12 @@ export async function POST(request: Request) {
 
     return NextResponse.json({
       source: "ticketmaster",
-      count: events.length,
-      events,
+      count: result.events.length,
+      events: result.events,
+      meta: {
+        apiRequests: result.meta.apiRequests,
+        rateLimit: result.meta.lastRateLimit,
+      },
     });
   } catch (error) {
     const message = error instanceof Error ? error.message : "Erreur inconnue";

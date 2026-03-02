@@ -1,6 +1,8 @@
 export type ShowEvent = {
   id: string;
   artistName: string;
+  showName?: string;
+  showDescription?: string;
   artistImageUrl?: string;
   showImageUrl?: string;
   artistUrl?: string;

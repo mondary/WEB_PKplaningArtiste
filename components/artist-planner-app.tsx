@@ -32,6 +32,18 @@ type PersistedFilters = Partial<{
   allowedWeekdays: number[];
 }>;
 
+type TicketmasterRateLimitMeta = {
+  limit?: number;
+  available?: number;
+  over?: number;
+  resetAtMs?: number;
+};
+
+type TicketmasterFetchMeta = {
+  apiRequests?: number;
+  rateLimit?: TicketmasterRateLimitMeta;
+};
+
 const WEEKDAY_OPTIONS = [
   { id: 1, label: "Lun" },
   { id: 2, label: "Mar" },
@@ -65,11 +77,17 @@ const euroFormatter = new Intl.NumberFormat("fr-FR", {
   maximumFractionDigits: 0,
 });
 
+const dateTimeFormatter = new Intl.DateTimeFormat("fr-FR", {
+  dateStyle: "short",
+  timeStyle: "short",
+});
+
 const STORAGE_KEYS = {
   events: "planning-artiste:mvp-events",
   filters: "planning-artiste:mvp-filters",
   ticketmasterApiKey: "planning-artiste:ticketmaster-api-key",
   selectedArtistMonthCells: "planning-artiste:selected-artist-month-cells",
+  ticketmasterMeta: "planning-artiste:ticketmaster-meta",
 } as const;
 
 function normalizeText(value: string) {
@@ -366,7 +384,7 @@ function AnnualArtistAgendaMatrix({
   return (
     <div className="overflow-x-auto">
       <div className="min-w-[1180px] rounded-xl border bg-card">
-        <div className="grid grid-cols-[220px_repeat(12,minmax(70px,1fr))] border-b bg-muted/30">
+        <div className="sticky top-0 z-20 grid grid-cols-[220px_repeat(12,minmax(70px,1fr))] border-b bg-card/95">
           <div className="px-3 py-2 text-xs font-semibold text-foreground">Artiste</div>
           {monthCells.map((monthIndex) => (
             <div key={`header-${monthIndex}`} className="border-l px-2 py-2 text-center text-xs font-medium capitalize text-muted-foreground">
@@ -575,9 +593,9 @@ function AvailableDatesListView({
                             target="_blank"
                             rel="noreferrer"
                             className="block truncate text-sm font-medium underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                            title={`Ouvrir la page du spectacle: ${event.venue}`}
+                            title={`Ouvrir la page du spectacle: ${event.showName ?? event.venue}`}
                           >
-                            {event.venue}
+                            {event.showName ?? event.venue}
                           </a>
                           <p className="mt-1 text-sm text-muted-foreground text-pretty">
                             {event.city} ({event.department}) · {dateFormatter.format(new Date(event.startsAt))}
@@ -612,7 +630,7 @@ function AvailableDatesListView({
 export function ArtistPlannerApp() {
   const currentYear = new Date().getFullYear();
   const yearChoices = [currentYear, currentYear + 1];
-  const [departmentsInput, setDepartmentsInput] = useState("75, 92");
+  const [departmentsInput, setDepartmentsInput] = useState("");
   const [artistsInput, setArtistsInput] = useState("Fary\nHaroun\nNora Hamzawi");
   const [selectedYears, setSelectedYears] = useState<number[]>(yearChoices);
   const [budgetMax, setBudgetMax] = useState(150);
@@ -620,6 +638,7 @@ export function ArtistPlannerApp() {
   const [allowedWeekdays, setAllowedWeekdays] = useState<number[]>([4, 5, 6]);
   const [eventsCatalog, setEventsCatalog] = useState<ShowEvent[]>(MOCK_SHOW_EVENTS);
   const [ticketmasterApiKey, setTicketmasterApiKey] = useState("");
+  const [ticketmasterFetchMeta, setTicketmasterFetchMeta] = useState<TicketmasterFetchMeta | null>(null);
   const [importMessage, setImportMessage] = useState<string | null>(null);
   const [isFetchingWeb, setIsFetchingWeb] = useState(false);
   const [isHydrated, setIsHydrated] = useState(false);
@@ -641,7 +660,7 @@ export function ArtistPlannerApp() {
   const [plan, setPlan] = useState<PlanResult>(() =>
     stripAutoSelections(
       buildPlan(MOCK_SHOW_EVENTS, {
-        departments: ["75", "92"],
+        departments: [],
         artistNames: ["Fary", "Haroun", "Nora Hamzawi"],
         years: yearChoices,
         budgetMax: 150,
@@ -675,6 +694,15 @@ export function ArtistPlannerApp() {
   const anchorYear = getAnchorYear(plan);
   const yearMonths = buildYearMonths(anchorYear);
   const { matchCountByDay, selectedCountByDay } = buildDayMaps(plan);
+  const rateLimitMeta = ticketmasterFetchMeta?.rateLimit;
+  const quotaUsed =
+    typeof rateLimitMeta?.limit === "number" && typeof rateLimitMeta.available === "number"
+      ? Math.max(0, rateLimitMeta.limit - rateLimitMeta.available)
+      : undefined;
+  const rateLimitResetLabel =
+    typeof rateLimitMeta?.resetAtMs === "number"
+      ? dateTimeFormatter.format(new Date(rateLimitMeta.resetAtMs))
+      : "—";
   const artistsFoundCount = artistGroups.filter((group) => group.events.length > 0).length;
   const surfaceArtistGroups = showArtistsWithoutDatesInAgenda
     ? filteredArtistGroups
@@ -727,6 +755,7 @@ export function ArtistPlannerApp() {
       const storedFilters = window.localStorage.getItem(STORAGE_KEYS.filters);
       const storedApiKey = window.localStorage.getItem(STORAGE_KEYS.ticketmasterApiKey);
       const storedSelectedArtistMonthCells = window.localStorage.getItem(STORAGE_KEYS.selectedArtistMonthCells);
+      const storedTicketmasterMeta = window.localStorage.getItem(STORAGE_KEYS.ticketmasterMeta);
 
       const nextEvents = storedEvents ? (JSON.parse(storedEvents) as ShowEvent[]) : MOCK_SHOW_EVENTS;
       let nextDepartments = departmentsInput;
@@ -757,6 +786,16 @@ export function ArtistPlannerApp() {
       setSelectedYears(nextYears);
       setBudgetMax(Math.max(0, nextBudgetMax));
       setAllowedWeekdays(nextAllowedWeekdays.length > 0 ? nextAllowedWeekdays : []);
+      if (storedTicketmasterMeta) {
+        try {
+          const parsed = JSON.parse(storedTicketmasterMeta) as TicketmasterFetchMeta;
+          setTicketmasterFetchMeta(parsed);
+        } catch {
+          setTicketmasterFetchMeta(null);
+        }
+      } else {
+        setTicketmasterFetchMeta(null);
+      }
       if (storedSelectedArtistMonthCells) {
         try {
           const parsed = JSON.parse(storedSelectedArtistMonthCells) as unknown;
@@ -800,6 +839,16 @@ export function ArtistPlannerApp() {
 
     window.localStorage.setItem(STORAGE_KEYS.ticketmasterApiKey, ticketmasterApiKey);
   }, [isHydrated, ticketmasterApiKey]);
+
+  useEffect(() => {
+    if (!isHydrated) return;
+
+    if (ticketmasterFetchMeta) {
+      window.localStorage.setItem(STORAGE_KEYS.ticketmasterMeta, JSON.stringify(ticketmasterFetchMeta));
+    } else {
+      window.localStorage.removeItem(STORAGE_KEYS.ticketmasterMeta);
+    }
+  }, [isHydrated, ticketmasterFetchMeta]);
 
   useEffect(() => {
     if (!isHydrated) return;
@@ -862,9 +911,9 @@ export function ArtistPlannerApp() {
     }, 0);
   }
 
-  function replaceEventsAndReplan(nextEvents: ShowEvent[], message?: string) {
+  function replaceEventsAndReplan(nextEvents: ShowEvent[], message?: string, nextPlan?: PlanResult) {
     setEventsCatalog(nextEvents);
-    setPlan(runPlanner(nextEvents));
+    setPlan(nextPlan ?? runPlanner(nextEvents));
     setFocusedEventId(null);
     setActiveArtistFilter(null);
     setShowOnlySelectedDates(false);
@@ -888,15 +937,30 @@ export function ArtistPlannerApp() {
         }),
       });
 
-      const payload = (await response.json()) as { error?: string; count?: number; events?: ShowEvent[]; source?: string };
+      const payload = (await response.json()) as {
+        error?: string;
+        count?: number;
+        events?: ShowEvent[];
+        source?: string;
+        meta?: TicketmasterFetchMeta;
+      };
       if (!response.ok) {
         throw new Error(payload.error || `Erreur HTTP ${response.status}`);
       }
 
       const events = Array.isArray(payload.events) ? payload.events : [];
+      const previewPlan = runPlanner(events);
+      const filteredCount = previewPlan.allMatches.length;
+      const activeDepartments = parseDepartments(departmentsInput);
+      setTicketmasterFetchMeta(payload.meta ?? null);
       replaceEventsAndReplan(
         events,
-        `${events.length} date(s) récupérée(s) depuis ${payload.source ?? "le web"}${events.length === 0 ? ". Vérifie les artistes, départements ou la clé API." : "."}`,
+        `${events.length} date(s) récupérée(s) depuis ${payload.source ?? "le web"} · ${filteredCount} après filtres actifs${
+          filteredCount === 0 && activeDepartments.length > 0
+            ? ` (départements actifs: ${activeDepartments.join(", ")})`
+            : ""
+        }${events.length === 0 ? ". Vérifie les artistes, départements ou la clé API." : "."}`,
+        previewPlan,
       );
     } catch (error) {
       const message = error instanceof Error ? error.message : "Erreur inconnue lors de la collecte web.";
@@ -1118,24 +1182,38 @@ export function ArtistPlannerApp() {
 
               <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4 sm:px-6">
                 <form className="space-y-5 border-b pb-6" onSubmit={handleGenerate}>
-                  <div className="space-y-2">
-                    <label className="text-sm font-medium" htmlFor="departments">Départements</label>
-                    <Input
-                      id="departments"
-                      value={departmentsInput}
-                      onChange={(e) => setDepartmentsInput(e.target.value)}
-                      placeholder="75, 92"
-                    />
-                    <div className="flex flex-wrap gap-2">
-                      {parsedDepartments.length > 0 ? (
-                        parsedDepartments.map((dept) => (
-                          <Badge key={dept} className="bg-secondary text-secondary-foreground font-mono">
-                            {dept}
-                          </Badge>
-                        ))
-                      ) : (
-                        <p className="text-xs text-muted-foreground">Aucun code saisi.</p>
-                      )}
+                  <div className="grid gap-4 md:grid-cols-2">
+                    <div className="space-y-2">
+                      <label className="text-sm font-medium" htmlFor="departments">Départements</label>
+                      <Input
+                        id="departments"
+                        value={departmentsInput}
+                        onChange={(e) => setDepartmentsInput(e.target.value)}
+                        placeholder="75, 92"
+                      />
+                      <div className="flex flex-wrap gap-2">
+                        {parsedDepartments.length > 0 ? (
+                          parsedDepartments.map((dept) => (
+                            <Badge key={dept} className="bg-secondary text-secondary-foreground font-mono">
+                              {dept}
+                            </Badge>
+                          ))
+                        ) : (
+                          <p className="text-xs text-muted-foreground">Aucun code saisi.</p>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="space-y-2">
+                      <label className="text-sm font-medium" htmlFor="budget-max">Prix max / place (€)</label>
+                      <Input
+                        id="budget-max"
+                        min={0}
+                        step={1}
+                        type="number"
+                        value={budgetMax}
+                        onChange={(e) => setBudgetMax(Math.max(0, Number(e.target.value) || 0))}
+                      />
                     </div>
                   </div>
 
@@ -1157,106 +1235,118 @@ export function ArtistPlannerApp() {
                     )}
                   </div>
 
-                  <fieldset className="space-y-2">
-                    <legend className="text-sm font-medium">Années</legend>
-                    <div className="grid grid-cols-2 gap-2">
-                      {yearChoices.map((year) => {
-                        const active = selectedYears.includes(year);
-                        return (
-                          <button
-                            key={year}
-                            type="button"
-                            aria-pressed={active}
-                            onClick={() => toggleYear(year)}
-                            className={cn(
-                              "rounded-lg border px-3 py-2 text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                              active ? "border-primary bg-accent text-accent-foreground" : "bg-card text-muted-foreground",
-                            )}
-                          >
-                            {year}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </fieldset>
+                  <div className="grid gap-4 md:grid-cols-2">
+                    <fieldset className="space-y-2">
+                      <legend className="text-sm font-medium">Années</legend>
+                      <div className="grid grid-cols-2 gap-2">
+                        {yearChoices.map((year) => {
+                          const active = selectedYears.includes(year);
+                          return (
+                            <button
+                              key={year}
+                              type="button"
+                              aria-pressed={active}
+                              onClick={() => toggleYear(year)}
+                              className={cn(
+                                "rounded-lg border px-3 py-2 text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                                active ? "border-primary bg-accent text-accent-foreground" : "bg-card text-muted-foreground",
+                              )}
+                            >
+                              {year}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </fieldset>
 
-                  <div className="space-y-2">
-                    <label className="text-sm font-medium" htmlFor="budget-max">Prix max / place (€)</label>
-                    <Input
-                      id="budget-max"
-                      min={0}
-                      step={1}
-                      type="number"
-                      value={budgetMax}
-                      onChange={(e) => setBudgetMax(Math.max(0, Number(e.target.value) || 0))}
-                    />
+                    <fieldset className="space-y-2">
+                      <legend className="text-sm font-medium">Jours autorisés</legend>
+                      <div className="grid grid-cols-4 gap-2">
+                        {WEEKDAY_OPTIONS.map((day) => {
+                          const active = allowedWeekdays.includes(day.id);
+                          return (
+                            <button
+                              key={day.id}
+                              type="button"
+                              aria-pressed={active}
+                              onClick={() => toggleWeekday(day.id)}
+                              className={cn(
+                                "rounded-lg border px-2 py-2 text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                                active ? "border-primary bg-accent text-accent-foreground" : "bg-card text-muted-foreground",
+                              )}
+                            >
+                              {day.label}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </fieldset>
                   </div>
-
-                  <fieldset className="space-y-2">
-                    <legend className="text-sm font-medium">Jours autorisés</legend>
-                    <div className="grid grid-cols-4 gap-2">
-                      {WEEKDAY_OPTIONS.map((day) => {
-                        const active = allowedWeekdays.includes(day.id);
-                        return (
-                          <button
-                            key={day.id}
-                            type="button"
-                            aria-pressed={active}
-                            onClick={() => toggleWeekday(day.id)}
-                            className={cn(
-                              "rounded-lg border px-2 py-2 text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                              active ? "border-primary bg-accent text-accent-foreground" : "bg-card text-muted-foreground",
-                            )}
-                          >
-                            {day.label}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </fieldset>
 
                   <Button className="h-11 w-full" type="submit" disabled={isFetchingWeb}>
                     {isFetchingWeb ? "Collecte web..." : "Générer / recalculer"}
                   </Button>
 
-                  <div className="space-y-2">
-                    <div className="flex items-center justify-between gap-2">
-                      <label className="text-sm font-medium" htmlFor="ticketmaster-api-key">API Key Ticketmaster</label>
-                      <a
-                        className="text-xs text-muted-foreground underline underline-offset-2 hover:text-foreground"
-                        href="https://developer.ticketmaster.com/products-and-docs/apis/getting-started/"
-                        target="_blank"
-                        rel="noreferrer"
-                      >
-                        Obtenir une clé
-                      </a>
+                  <div className="grid gap-4 md:grid-cols-2">
+                    <div className="space-y-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <label className="text-sm font-medium" htmlFor="ticketmaster-api-key">API Key Ticketmaster</label>
+                        <a
+                          className="text-xs text-muted-foreground underline underline-offset-2 hover:text-foreground"
+                          href="https://developer.ticketmaster.com/products-and-docs/apis/getting-started/"
+                          target="_blank"
+                          rel="noreferrer"
+                        >
+                          Obtenir une clé
+                        </a>
+                      </div>
+                      <Input
+                        id="ticketmaster-api-key"
+                        type="password"
+                        value={ticketmasterApiKey}
+                        onChange={(e) => setTicketmasterApiKey(e.target.value)}
+                        placeholder="Consumer Key Ticketmaster"
+                      />
+                      <p className="text-xs text-muted-foreground text-pretty">
+                        Lien portail développeur:{" "}
+                        <a
+                          className="underline underline-offset-2 hover:text-foreground"
+                          href="https://developer-acct.ticketmaster.com/"
+                          target="_blank"
+                          rel="noreferrer"
+                        >
+                          developer-acct.ticketmaster.com
+                        </a>
+                      </p>
                     </div>
-                    <Input
-                      id="ticketmaster-api-key"
-                      type="password"
-                      value={ticketmasterApiKey}
-                      onChange={(e) => setTicketmasterApiKey(e.target.value)}
-                      placeholder="Consumer Key Ticketmaster"
-                    />
-                    <p className="text-xs text-muted-foreground text-pretty">
-                      Lien portail développeur:{" "}
-                      <a
-                        className="underline underline-offset-2 hover:text-foreground"
-                        href="https://developer-acct.ticketmaster.com/"
-                        target="_blank"
-                        rel="noreferrer"
-                      >
-                        developer-acct.ticketmaster.com
-                      </a>
-                    </p>
-                    <p className="text-xs text-muted-foreground text-pretty">
-                      Source web MVP: Ticketmaster (France). L'app utilise la clé saisie ci-dessus (ou la variable serveur{" "}
-                      <code>TICKETMASTER_API_KEY</code> si vide).
-                    </p>
-                    <p className="text-xs text-muted-foreground">Le prix max est appliqué par billet (par place), pas en budget total.</p>
-                    {importMessage ? (
-                      <p className="text-sm text-muted-foreground text-pretty">{importMessage}</p>
-                    ) : null}
+
+                    <div className="space-y-2 rounded-lg border bg-muted/20 p-3">
+                      <p className="text-xs text-muted-foreground text-pretty">
+                        Source web MVP: Ticketmaster (France). L'app utilise la clé saisie ci-dessus (ou la variable serveur{" "}
+                        <code>TICKETMASTER_API_KEY</code> si vide).
+                      </p>
+                      <p className="text-xs text-muted-foreground">Le prix max est appliqué par billet (par place), pas en budget total.</p>
+                      <div className="rounded-md border bg-card/70 p-2">
+                        <p className="mb-1 text-xs font-medium text-foreground">Consommation API</p>
+                        <div className="grid grid-cols-2 gap-x-3 gap-y-1 text-xs">
+                          <span className="text-muted-foreground">Requêtes (dernier run)</span>
+                          <span className="text-right tabular-nums">{ticketmasterFetchMeta?.apiRequests ?? "—"}</span>
+                          <span className="text-muted-foreground">Quota journalier</span>
+                          <span className="text-right tabular-nums">{rateLimitMeta?.limit ?? "—"}</span>
+                          <span className="text-muted-foreground">Consommé</span>
+                          <span className="text-right tabular-nums">{quotaUsed ?? "—"}</span>
+                          <span className="text-muted-foreground">Restant</span>
+                          <span className="text-right tabular-nums">{rateLimitMeta?.available ?? "—"}</span>
+                          <span className="text-muted-foreground">Dépassement</span>
+                          <span className="text-right tabular-nums">{rateLimitMeta?.over ?? "—"}</span>
+                          <span className="text-muted-foreground">Reset quota (UTC)</span>
+                          <span className="text-right tabular-nums">{rateLimitResetLabel}</span>
+                        </div>
+                      </div>
+                      {importMessage ? (
+                        <p className="text-sm text-muted-foreground text-pretty">{importMessage}</p>
+                      ) : null}
+                    </div>
                   </div>
                 </form>
 
